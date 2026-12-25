@@ -1,0 +1,39 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Build Debug APK",
+      "type": "shell",
+      "command": "./gradlew assembleDebug",
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Run Unit Tests",
+      "type": "shell",
+      "command": "./gradlew testDebugUnitTest",
+      "group": {
+        "kind": "test",
+        "isDefault": true
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Test & Build Debug APK",
+      "type": "shell",
+      "command": "./gradlew testDebugUnitTest assembleDebug",
+      "group": "build",
+      "problemMatcher": []
+    },
+    {
+      "label": "Install Debug APK via ADB",
+      "type": "shell",
+      "command": "./gradlew installDebug",
+      "group": "build",
+      "problemMatcher": []
+    }
+  ]
+}

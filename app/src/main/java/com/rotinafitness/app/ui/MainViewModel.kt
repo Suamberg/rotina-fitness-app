@@ -1,0 +1,394 @@
+package com.rotinafitness.app.ui
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.rotinafitness.app.data.local.UserPreferences
+import com.rotinafitness.app.data.repository.FitnessRepository
+import com.rotinafitness.app.domain.model.ActiveWorkoutPlanState
+import com.rotinafitness.app.domain.model.ExerciseGuide
+import com.rotinafitness.app.domain.model.MedicationTodayItem
+import com.rotinafitness.app.domain.model.RoutineTodayItem
+import com.rotinafitness.app.domain.model.SyncStatus
+import com.rotinafitness.app.domain.model.WaterLogItem
+import com.rotinafitness.app.domain.model.WorkoutImportPayload
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+enum class AppTab(val label: String) {
+    TODAY("Hoje"),
+    WORKOUT("Treino"),
+    MEDICATIONS("Remédios"),
+    HYDRATION("Água"),
+    ROUTINE("Rotina")
+}
+
+data class ImportDialogState(
+    val isVisible: Boolean = false,
+    val initialTabIndex: Int = 0,
+    val rawText: String = "",
+    val shareCode: String = "",
+    val jsonText: String = "",
+    val previewPayload: WorkoutImportPayload? = null,
+    val previewSourceType: String = "whatsapp",
+    val previewSourceCode: String? = null,
+    val errorMessage: String? = null,
+    val isLoading: Boolean = false
+)
+
+data class RestTimerState(
+    val isRunning: Boolean = false,
+    val secondsRemaining: Int = 0,
+    val exerciseName: String = ""
+)
+
+class MainViewModel(
+    private val repository: FitnessRepository
+) : ViewModel() {
+
+    val activePlan: StateFlow<ActiveWorkoutPlanState?> = repository.activeWorkoutPlan
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val catalog: StateFlow<List<ExerciseGuide>> = repository.exercises
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val medications: StateFlow<List<MedicationTodayItem>> = repository.medicationsToday
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val routines: StateFlow<List<RoutineTodayItem>> = repository.routinesToday
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val waterLogs: StateFlow<List<WaterLogItem>> = repository.waterLogsToday
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val totalWaterMl: StateFlow<Int> = repository.totalWaterTodayMl
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    val preferences: StateFlow<UserPreferences> = repository.preferences
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserPreferences())
+
+    private val _selectedTab = MutableStateFlow(AppTab.TODAY)
+    val selectedTab: StateFlow<AppTab> = _selectedTab.asStateFlow()
+
+    private val _selectedDayIndex = MutableStateFlow(0)
+    val selectedDayIndex: StateFlow<Int> = _selectedDayIndex.asStateFlow()
+
+    private val _importState = MutableStateFlow(ImportDialogState())
+    val importState: StateFlow<ImportDialogState> = _importState.asStateFlow()
+
+    private val _restTimer = MutableStateFlow(RestTimerState())
+    val restTimer: StateFlow<RestTimerState> = _restTimer.asStateFlow()
+
+    private val _syncStatus = MutableStateFlow(SyncStatus())
+    val syncStatus: StateFlow<SyncStatus> = _syncStatus.asStateFlow()
+
+    private val _snackbarMessage = MutableStateFlow<String?>(null)
+    val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
+
+    private var timerJob: Job? = null
+
+    init {
+        refreshSyncStatus()
+    }
+
+    fun selectTab(tab: AppTab) {
+        _selectedTab.value = tab
+    }
+
+    fun selectWorkoutDay(index: Int) {
+        _selectedDayIndex.value = index.coerceAtLeast(0)
+    }
+
+    fun clearSnackbar() {
+        _snackbarMessage.value = null
+    }
+
+    // ---------- WATER ----------
+    fun addWater(amountMl: Int, beverageType: String = "Água") {
+        viewModelScope.launch {
+            repository.logWater(amountMl, beverageType)
+            _snackbarMessage.value = "+${amountMl} ml registrados ($beverageType)"
+            refreshSyncStatus()
+        }
+    }
+
+    fun deleteWater(id: String) {
+        viewModelScope.launch {
+            repository.removeWaterLog(id)
+        }
+    }
+
+    fun updateWaterGoal(goalMl: Int) {
+        viewModelScope.launch {
+            repository.updateWaterGoal(goalMl)
+            _snackbarMessage.value = "Meta diária atualizada para $goalMl ml"
+        }
+    }
+
+    fun toggleWaterReminders(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.updateWaterReminders(enabled)
+            _snackbarMessage.value = if (enabled) "Lembretes de água ativados" else "Lembretes de água pausados"
+        }
+    }
+
+    // ---------- MEDICATIONS ----------
+    fun toggleMedication(med: MedicationTodayItem) {
+        viewModelScope.launch {
+            repository.toggleMedicationTakenToday(med.id, med.takenToday)
+            _snackbarMessage.value = if (med.takenToday) {
+                "Dose de ${med.name} desmarcada (estoque restaurado)"
+            } else {
+                "Dose de ${med.name} confirmada!"
+            }
+            refreshSyncStatus()
+        }
+    }
+
+    fun addMedication(
+        name: String,
+        dosage: String,
+        instructions: String,
+        scheduleTime: String,
+        stockCount: Int
+    ) {
+        if (name.isBlank()) return
+        viewModelScope.launch {
+            repository.addMedication(name, dosage, instructions, scheduleTime, stockCount)
+            _snackbarMessage.value = "Remédio '$name' cadastrado com alarme às $scheduleTime"
+        }
+    }
+
+    fun refillMedication(medicationId: String, amount: Int = 30) {
+        viewModelScope.launch {
+            repository.refillMedicationStock(medicationId, amount)
+            _snackbarMessage.value = "Estoque reposto (+$amount unidades)"
+        }
+    }
+
+    // ---------- ROUTINES ----------
+    fun toggleRoutine(routine: RoutineTodayItem) {
+        viewModelScope.launch {
+            repository.toggleRoutineToday(routine.id, !routine.completedToday)
+            refreshSyncStatus()
+        }
+    }
+
+    fun addRoutine(title: String, description: String, reminderTime: String?) {
+        if (title.isBlank()) return
+        viewModelScope.launch {
+            repository.addRoutine(title, description, listOf(1, 2, 3, 4, 5, 6, 7), reminderTime)
+            _snackbarMessage.value = "Hábito '$title' adicionado à rotina"
+        }
+    }
+
+    // ---------- WORKOUT & TIMER ----------
+    fun logSet(
+        workoutExerciseId: String,
+        nextSetNumber: Int,
+        repsCompleted: Int,
+        weightKg: Double,
+        restSeconds: Int,
+        exerciseName: String
+    ) {
+        viewModelScope.launch {
+            repository.logWorkoutSet(workoutExerciseId, nextSetNumber, repsCompleted, weightKg)
+            startRestTimer(restSeconds, exerciseName)
+            _snackbarMessage.value = "Série $nextSetNumber registrada ($weightKg kg x $repsCompleted)"
+        }
+    }
+
+    fun startRestTimer(seconds: Int, exerciseName: String) {
+        timerJob?.cancel()
+        if (seconds <= 0) {
+            _restTimer.value = RestTimerState()
+            return
+        }
+        _restTimer.value = RestTimerState(
+            isRunning = true,
+            secondsRemaining = seconds,
+            exerciseName = exerciseName
+        )
+        timerJob = viewModelScope.launch {
+            while (_restTimer.value.secondsRemaining > 0) {
+                delay(1000L)
+                _restTimer.update {
+                    it.copy(secondsRemaining = (it.secondsRemaining - 1).coerceAtLeast(0))
+                }
+            }
+            _restTimer.value = RestTimerState()
+            _snackbarMessage.value = "Descanso finalizado! Próxima série de $exerciseName."
+        }
+    }
+
+    fun adjustRestTimer(deltaSeconds: Int) {
+        _restTimer.update {
+            val next = (it.secondsRemaining + deltaSeconds).coerceAtLeast(0)
+            it.copy(secondsRemaining = next, isRunning = next > 0)
+        }
+        if (_restTimer.value.secondsRemaining == 0) {
+            timerJob?.cancel()
+        }
+    }
+
+    fun stopRestTimer() {
+        timerJob?.cancel()
+        _restTimer.value = RestTimerState()
+    }
+
+    // ---------- IMPORT ----------
+    fun openImportDialog(tabIndex: Int = 0) {
+        _importState.update { it.copy(isVisible = true, initialTabIndex = tabIndex, errorMessage = null) }
+    }
+
+    fun dismissImportDialog() {
+        _importState.update { it.copy(isVisible = false, errorMessage = null, previewPayload = null) }
+    }
+
+    fun updateImportRawText(text: String) {
+        _importState.update { it.copy(rawText = text, errorMessage = null) }
+    }
+
+    fun updateImportShareCode(code: String) {
+        _importState.update { it.copy(shareCode = code.uppercase(), errorMessage = null) }
+    }
+
+    fun updateImportJsonText(json: String) {
+        _importState.update { it.copy(jsonText = json, errorMessage = null) }
+    }
+
+    fun handleIncomingSharedText(text: String) {
+        _selectedTab.value = AppTab.WORKOUT
+        val looksLikeJson = text.trim().startsWith("{")
+        _importState.value = ImportDialogState(
+            isVisible = true,
+            initialTabIndex = if (looksLikeJson) 2 else 0,
+            rawText = if (looksLikeJson) "" else text,
+            jsonText = if (looksLikeJson) text else ""
+        )
+        if (looksLikeJson) {
+            previewJsonImport()
+        } else {
+            previewWhatsAppImport()
+        }
+    }
+
+    fun handleIncomingDeepLinkCode(code: String) {
+        _selectedTab.value = AppTab.WORKOUT
+        _importState.value = ImportDialogState(
+            isVisible = true,
+            initialTabIndex = 1,
+            shareCode = code.uppercase()
+        )
+        previewShareCodeImport()
+    }
+
+    fun previewWhatsAppImport() {
+        val text = _importState.value.rawText
+        viewModelScope.launch {
+            _importState.update { it.copy(isLoading = true, errorMessage = null) }
+            val result = repository.parseWorkoutTextPreview(text)
+            result.onSuccess { payload ->
+                _importState.update {
+                    it.copy(
+                        isLoading = false,
+                        previewPayload = payload,
+                        previewSourceType = "whatsapp",
+                        previewSourceCode = null
+                    )
+                }
+            }.onFailure { err ->
+                _importState.update {
+                    it.copy(isLoading = false, errorMessage = err.message ?: "Erro ao analisar texto.")
+                }
+            }
+        }
+    }
+
+    fun previewShareCodeImport() {
+        val code = _importState.value.shareCode
+        viewModelScope.launch {
+            _importState.update { it.copy(isLoading = true, errorMessage = null) }
+            val result = repository.resolveShareCodePreview(code)
+            result.onSuccess { payload ->
+                _importState.update {
+                    it.copy(
+                        isLoading = false,
+                        previewPayload = payload,
+                        previewSourceType = "share_code",
+                        previewSourceCode = code.trim().uppercase()
+                    )
+                }
+            }.onFailure { err ->
+                _importState.update {
+                    it.copy(isLoading = false, errorMessage = err.message ?: "Código não encontrado.")
+                }
+            }
+        }
+    }
+
+    fun previewJsonImport() {
+        val rawJson = _importState.value.jsonText
+        viewModelScope.launch {
+            _importState.update { it.copy(isLoading = true, errorMessage = null) }
+            val result = repository.parseJsonPreview(rawJson)
+            result.onSuccess { payload ->
+                _importState.update {
+                    it.copy(
+                        isLoading = false,
+                        previewPayload = payload,
+                        previewSourceType = "json",
+                        previewSourceCode = null
+                    )
+                }
+            }.onFailure { err ->
+                _importState.update {
+                    it.copy(isLoading = false, errorMessage = err.message ?: "JSON inválido.")
+                }
+            }
+        }
+    }
+
+    fun confirmSaveImportedWorkout() {
+        val state = _importState.value
+        val payload = state.previewPayload ?: return
+        viewModelScope.launch {
+            repository.saveImportedWorkout(
+                payload = payload,
+                sourceType = state.previewSourceType,
+                sourceCode = state.previewSourceCode
+            )
+            _selectedDayIndex.value = 0
+            _importState.value = ImportDialogState(isVisible = false)
+            _snackbarMessage.value = "Ficha '${payload.title}' importada com sucesso!"
+        }
+    }
+
+    // ---------- SYNC ----------
+    fun refreshSyncStatus() {
+        viewModelScope.launch {
+            _syncStatus.value = repository.getSyncStatus()
+        }
+    }
+
+    fun triggerSync() {
+        viewModelScope.launch {
+            _syncStatus.value = repository.syncWithSupabase()
+            _snackbarMessage.value = _syncStatus.value.lastMessage
+        }
+    }
+
+    class Factory(private val repository: FitnessRepository) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            return MainViewModel(repository) as T
+        }
+    }
+}
