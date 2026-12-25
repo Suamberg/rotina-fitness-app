@@ -18,7 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.FileDownload
-import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
@@ -307,7 +307,7 @@ private fun WorkoutExerciseCard(
                 onClick = onOpenGuide,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Icon(Icons.Filled.MenuBook, contentDescription = null)
+                Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null)
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(if (item.guide != null) "Guia de Execução e Postura" else "Detalhes do Exercício")
             }

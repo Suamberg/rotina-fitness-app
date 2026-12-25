@@ -32,3 +32,7 @@ Este projeto é um aplicativo Android nativo (**Kotlin + Jetpack Compose + Mater
 
 5. **Automação Supabase via MCP**:
    - Use a skill `.agents/skills/supabase-mcp-setup/SKILL.md` sempre que o usuário pedir para conectar, provisionar, migrar ou popular o banco no Supabase.
+
+6. **Continuidade de Sessão (`TASKS.md`)**:
+   - Ao iniciar qualquer nova sessão neste repositório, leia imediatamente `TASKS.md` e `.agents/skills/supabase-mcp-setup/SKILL.md` para retomar a próxima tarefa pendente na ordem definida.
+
