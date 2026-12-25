@@ -19,6 +19,7 @@ class BootCompletedReceiver : BroadcastReceiver() {
                 dao.getActiveMedications().forEach { med ->
                     scheduler.scheduleDaily(med)
                 }
+                SupabaseSyncWorker.schedulePeriodic(context)
             } finally {
                 pendingResult.finish()
             }

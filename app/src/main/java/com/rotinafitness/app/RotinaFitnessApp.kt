@@ -17,6 +17,7 @@ class RotinaFitnessApp : Application() {
         super.onCreate()
         NotificationChannels.ensureCreated(this)
         container = AppContainer(this)
+        container.schedulePeriodicSync()
         appScope.launch {
             container.repository.ensureSeeded()
         }

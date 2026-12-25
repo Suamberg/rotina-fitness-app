@@ -98,6 +98,7 @@ class MainActivity : ComponentActivity() {
                             AppTab.ROUTINE -> RoutineScreen(viewModel)
                         }
                     }
+                    com.rotinafitness.app.ui.screens.AuthDialog(viewModel)
                 }
             }
         }
@@ -118,12 +119,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
             Intent.ACTION_VIEW -> {
-                val uri = intent.data
-                if (uri != null && uri.scheme == "rotinafitness" && uri.host == "import") {
+                val uri = intent.data ?: return
+                if (uri.scheme == "rotinafitness" && uri.host == "import") {
                     val code = uri.lastPathSegment
                     if (!code.isNullOrBlank()) {
                         viewModel.handleIncomingDeepLinkCode(code)
                     }
+                } else if (uri.scheme == "rotinafitness" && uri.host == "auth") {
+                    viewModel.handleAuthCallbackDeepLink(uri.fragment, uri.query)
                 }
             }
         }

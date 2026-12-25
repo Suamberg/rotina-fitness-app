@@ -49,6 +49,16 @@
                     android:host="import"
                     android:scheme="rotinafitness" />
             </intent-filter>
+
+            <!-- Deep link para callback de Magic Link / Supabase Auth: rotinafitness://auth/callback -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="auth"
+                    android:scheme="rotinafitness" />
+            </intent-filter>
         </activity>
 
         <receiver

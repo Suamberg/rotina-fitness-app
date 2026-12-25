@@ -112,6 +112,9 @@ data class WaterLogItem(
 
 data class SyncStatus(
     val supabaseConfigured: Boolean = false,
+    val isAuthenticated: Boolean = false,
+    val userEmail: String? = null,
     val pendingCount: Int = 0,
+    val lastSyncIso: String? = null,
     val lastMessage: String = "Modo offline-first ativo"
 )

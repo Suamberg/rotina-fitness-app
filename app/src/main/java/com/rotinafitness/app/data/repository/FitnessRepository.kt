@@ -1,6 +1,7 @@
 package com.rotinafitness.app.data.repository
 
 import com.rotinafitness.app.data.local.AppDao
+import com.rotinafitness.app.data.local.AuthSessionStorage
 import com.rotinafitness.app.data.local.ExerciseEntity
 import com.rotinafitness.app.data.local.MedicationEntity
 import com.rotinafitness.app.data.local.MedicationLogEntity
@@ -14,30 +15,31 @@ import com.rotinafitness.app.data.local.WorkoutExerciseEntity
 import com.rotinafitness.app.data.local.WorkoutPlanEntity
 import com.rotinafitness.app.data.local.WorkoutSetLogEntity
 import com.rotinafitness.app.data.remote.SupabaseRestClient
+import com.rotinafitness.app.data.remote.SyncMappers
+import com.rotinafitness.app.data.remote.SyncMappers.toRemoteJson
 import com.rotinafitness.app.domain.importer.ExerciseFuzzyMatcher
 import com.rotinafitness.app.domain.importer.WhatsAppWorkoutParser
 import com.rotinafitness.app.domain.model.ActiveWorkoutPlanState
+import com.rotinafitness.app.domain.model.AuthSession
+import com.rotinafitness.app.domain.model.AuthSignUpResult
 import com.rotinafitness.app.domain.model.ExerciseCatalogSeed
 import com.rotinafitness.app.domain.model.ExerciseGuide
 import com.rotinafitness.app.domain.model.MedicationTodayItem
 import com.rotinafitness.app.domain.model.RoutineTodayItem
+import com.rotinafitness.app.domain.model.SupabaseAuthCallbackParser
 import com.rotinafitness.app.domain.model.SyncStatus
 import com.rotinafitness.app.domain.model.WaterLogItem
 import com.rotinafitness.app.domain.model.WorkoutDayWithExercises
 import com.rotinafitness.app.domain.model.WorkoutExerciseDetail
 import com.rotinafitness.app.domain.model.WorkoutImportPayload
 import com.rotinafitness.app.notifications.ExactMedicationAlarmScheduler
-import com.rotinafitness.app.notifications.HydrationReminderWorker
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import java.time.Instant
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -47,15 +49,19 @@ import java.util.UUID
 class FitnessRepository(
     private val dao: AppDao,
     private val prefs: UserPreferencesStore,
+    private val authStore: AuthSessionStorage,
     private val supabase: SupabaseRestClient,
     private val alarmScheduler: ExactMedicationAlarmScheduler,
-    private val scheduleWaterReminders: (Boolean) -> Unit
+    private val scheduleWaterReminders: (Boolean) -> Unit,
+    private val enqueueBackgroundSync: () -> Unit = {}
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
     fun todayKey(): String = LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
 
     val preferences: Flow<UserPreferences> = prefs.preferences
+    val authSession: Flow<AuthSession?> = authStore.session
+    val isSupabaseConfigured: Boolean get() = supabase.isConfigured
 
     val exercises: Flow<List<ExerciseGuide>> = dao.observeExercises().map { list ->
         list.map { it.toDomain() }
@@ -184,7 +190,7 @@ class FitnessRepository(
         if (dao.countMedications() == 0) {
             val sampleMeds = listOf(
                 MedicationEntity(
-                    id = "med-demo-vitd",
+                    id = SyncMappers.deterministicUuid("med-demo-vitd"),
                     name = "Vitamina D3",
                     dosage = "2000 UI",
                     instructions = "Tomar após o almoço",
@@ -194,7 +200,7 @@ class FitnessRepository(
                     updatedAt = now
                 ),
                 MedicationEntity(
-                    id = "med-demo-creatina",
+                    id = SyncMappers.deterministicUuid("med-demo-creatina"),
                     name = "Creatina Monohidratada",
                     dosage = "5 g",
                     instructions = "Tomar com água diariamente",
@@ -213,7 +219,7 @@ class FitnessRepository(
         if (dao.countRoutines() == 0) {
             val sampleRoutines = listOf(
                 RoutineEntity(
-                    id = "rot-demo-alongamento",
+                    id = SyncMappers.deterministicUuid("rot-demo-alongamento"),
                     title = "Alongamento matinal",
                     description = "10 min de mobilidade ao acordar",
                     frequencyDaysCsv = "1,2,3,4,5,6,7",
@@ -221,7 +227,7 @@ class FitnessRepository(
                     updatedAt = now
                 ),
                 RoutineEntity(
-                    id = "rot-demo-caminhada",
+                    id = SyncMappers.deterministicUuid("rot-demo-caminhada"),
                     title = "Caminhada pós-almoço",
                     description = "15 min de caminhada leve",
                     frequencyDaysCsv = "1,2,3,4,5",
@@ -229,7 +235,7 @@ class FitnessRepository(
                     updatedAt = now
                 ),
                 RoutineEntity(
-                    id = "rot-demo-sono",
+                    id = SyncMappers.deterministicUuid("rot-demo-sono"),
                     title = "Desligar telas antes de dormir",
                     description = "30 min sem celular",
                     frequencyDaysCsv = "1,2,3,4,5,6,7",
@@ -242,6 +248,67 @@ class FitnessRepository(
 
         val currentPrefs = prefs.getSnapshot()
         scheduleWaterReminders(currentPrefs.waterRemindersEnabled)
+    }
+
+    // ---------- AUTH ----------
+    suspend fun signInWithPassword(email: String, password: String): Result<AuthSession> {
+        return supabase.signInWithPassword(email, password).onSuccess { session ->
+            authStore.saveSession(session)
+            enqueueBackgroundSync()
+        }
+    }
+
+    suspend fun signUpWithPassword(email: String, password: String): Result<AuthSignUpResult> {
+        return supabase.signUpWithPassword(email, password).onSuccess { result ->
+            if (result is AuthSignUpResult.SignedIn) {
+                authStore.saveSession(result.session)
+                enqueueBackgroundSync()
+            }
+        }
+    }
+
+    suspend fun sendMagicLink(email: String): Result<Unit> {
+        return supabase.sendMagicLink(email, SupabaseAuthCallbackParser.REDIRECT_URI)
+    }
+
+    suspend fun completeAuthCallback(fragment: String?, query: String?): Result<AuthSession> = runCatching {
+        val tokens = SupabaseAuthCallbackParser.parseFragmentOrQuery(fragment, query)
+            ?: error("Link de login inválido ou sem tokens de sessão.")
+        val user = supabase.fetchAuthUser(tokens.accessToken).getOrThrow()
+        val session = AuthSession(
+            accessToken = tokens.accessToken,
+            refreshToken = tokens.refreshToken,
+            userId = user.id,
+            email = user.email.orEmpty(),
+            expiresAtEpochSec = tokens.expiresAtEpochSec
+        )
+        authStore.saveSession(session)
+        enqueueBackgroundSync()
+        session
+    }
+
+    suspend fun signOut() {
+        val current = authStore.getSession()
+        if (current != null) {
+            supabase.signOut(current.accessToken)
+        }
+        authStore.clearSession()
+        prefs.clearLastSyncCursor()
+    }
+
+    private suspend fun getValidSession(): AuthSession? {
+        val current = authStore.getSession() ?: return null
+        val nowSec = Instant.now().epochSecond
+        if (!current.isExpired(nowSec)) return current
+
+        val refreshed = supabase.refreshSession(current.refreshToken).getOrNull()
+        return if (refreshed != null) {
+            val merged = refreshed.copy(email = refreshed.email.ifBlank { current.email })
+            authStore.saveSession(merged)
+            merged
+        } else {
+            null
+        }
     }
 
     // ---------- WATER ----------
@@ -258,6 +325,7 @@ class FitnessRepository(
                 pendingSync = true
             )
         )
+        triggerSyncIfAuthenticated()
     }
 
     suspend fun removeWaterLog(id: String) {
@@ -296,6 +364,7 @@ class FitnessRepository(
         )
         dao.upsertMedication(med)
         alarmScheduler.scheduleDaily(med)
+        triggerSyncIfAuthenticated()
     }
 
     suspend fun toggleMedicationTakenToday(medicationId: String, currentlyTaken: Boolean) {
@@ -318,10 +387,12 @@ class FitnessRepository(
             )
             dao.decrementMedicationStock(medicationId, now)
         }
+        triggerSyncIfAuthenticated()
     }
 
     suspend fun refillMedicationStock(medicationId: String, units: Int = 30) {
         dao.addMedicationStock(medicationId, units, System.currentTimeMillis())
+        triggerSyncIfAuthenticated()
     }
 
     // ---------- ROUTINES ----------
@@ -344,21 +415,24 @@ class FitnessRepository(
                 pendingSync = true
             )
         )
+        triggerSyncIfAuthenticated()
     }
 
     suspend fun toggleRoutineToday(routineId: String, completed: Boolean) {
         val now = System.currentTimeMillis()
+        val today = todayKey()
         dao.upsertRoutineLog(
             RoutineLogEntity(
-                id = "${routineId}_${todayKey()}",
+                id = SyncMappers.deterministicUuid("${routineId}_${today}"),
                 routineId = routineId,
-                dateKey = todayKey(),
+                dateKey = today,
                 completed = completed,
                 completedAt = now,
                 updatedAt = now,
                 pendingSync = true
             )
         )
+        triggerSyncIfAuthenticated()
     }
 
     // ---------- WORKOUT LOGS & IMPORT ----------
@@ -382,6 +456,7 @@ class FitnessRepository(
                 pendingSync = true
             )
         )
+        triggerSyncIfAuthenticated()
     }
 
     suspend fun parseWorkoutTextPreview(
@@ -389,8 +464,9 @@ class FitnessRepository(
         trainerName: String = "Personal Trainer"
     ): Result<WorkoutImportPayload> = runCatching {
         val catalog = getCurrentCatalog()
+        val token = getValidSession()?.accessToken
         val remote = if (supabase.isConfigured) {
-            supabase.invokeParseWorkoutEdgeFunction(rawText, trainerName).getOrNull()
+            supabase.invokeParseWorkoutEdgeFunction(rawText, trainerName, token).getOrNull()
         } else {
             null
         }
@@ -405,8 +481,9 @@ class FitnessRepository(
         val normalized = shareCode.trim().uppercase()
         check(normalized.isNotEmpty()) { "Informe um código válido (ex.: TR-2026 ou INIC-01)." }
 
+        val token = getValidSession()?.accessToken
         val remote = if (supabase.isConfigured) {
-            supabase.fetchTemplateByShareCode(normalized).getOrNull()
+            supabase.fetchTemplateByShareCode(normalized, token).getOrNull()
         } else {
             null
         }
@@ -486,21 +563,42 @@ class FitnessRepository(
         }
 
         dao.importWorkoutPlanTransaction(plan, dayEntities, exerciseEntities, now)
+        triggerSyncIfAuthenticated()
     }
 
-    // ---------- SYNC ----------
-    suspend fun getSyncStatus(): SyncStatus {
-        val pending = dao.getPendingWaterLogs().size +
+    // ---------- BIDIRECTIONAL SYNC ----------
+    private suspend fun countAllPendingSync(): Int {
+        return dao.getPendingWorkoutPlans().size +
+            dao.getPendingWorkoutDays().size +
+            dao.getPendingWorkoutExercises().size +
+            dao.getPendingWorkoutSetLogs().size +
+            dao.getPendingMedications().size +
             dao.getPendingMedicationLogs().size +
-            dao.getPendingRoutineLogs().size
-        val message = if (supabase.isConfigured) {
-            if (pending == 0) "Conectado ao Supabase (tudo sincronizado)" else "$pending registro(s) aguardando sync"
-        } else {
-            "Offline-first ativo (configure SUPABASE_URL no local.properties)"
+            dao.getPendingRoutines().size +
+            dao.getPendingRoutineLogs().size +
+            dao.getPendingWaterLogs().size
+    }
+
+    suspend fun getSyncStatus(customMessage: String? = null): SyncStatus {
+        val pending = countAllPendingSync()
+        val session = authStore.getSession()
+        val currentPrefs = prefs.getSnapshot()
+        val message = customMessage ?: when {
+            !supabase.isConfigured ->
+                "Offline-first ativo (configure SUPABASE_URL no local.properties)"
+            session == null ->
+                "Offline-first ativo • Entre na conta para sincronizar ($pending pendente(s))"
+            pending == 0 ->
+                "Conectado (${session.email}) • Tudo sincronizado"
+            else ->
+                "Conectado (${session.email}) • $pending registro(s) aguardando sync"
         }
         return SyncStatus(
             supabaseConfigured = supabase.isConfigured,
+            isAuthenticated = session != null,
+            userEmail = session?.email,
             pendingCount = pending,
+            lastSyncIso = currentPrefs.lastSyncIso,
             lastMessage = message
         )
     }
@@ -508,28 +606,279 @@ class FitnessRepository(
     suspend fun syncWithSupabase(): SyncStatus {
         if (!supabase.isConfigured) return getSyncStatus()
 
-        val catalogResult = supabase.fetchRemoteExerciseCatalog()
-        catalogResult.getOrNull()?.takeIf { it.isNotEmpty() }?.let { remoteList ->
-            dao.upsertExercises(remoteList.map { it.toEntity() })
+        val session = getValidSession()
+
+        // 1. Catálogo público de exercícios (funciona autenticado ou anônimo)
+        supabase.fetchRemoteExerciseCatalog(session?.accessToken)
+            .getOrNull()
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { remoteList ->
+                dao.upsertExercises(remoteList.map { it.toEntity() })
+            }
+
+        if (session == null) {
+            return getSyncStatus("Catálogo atualizado. Entre na sua conta para sincronizar seus dados.")
+        }
+
+        val token = session.accessToken
+        val userId = session.userId
+        val syncErrors = mutableListOf<String>()
+        var pushedCount = 0
+        var pulledCount = 0
+
+        // 2. PUSH (Room -> Supabase) em ordem topológica para respeitar chaves estrangeiras
+        val pendingPlans = dao.getPendingWorkoutPlans()
+        if (pendingPlans.isNotEmpty()) {
+            supabase.pushRowsToTable("workout_plans", pendingPlans.map { it.toRemoteJson(userId) }, token)
+                .onSuccess {
+                    dao.markWorkoutPlansSynced(pendingPlans.map { it.id })
+                    pushedCount += pendingPlans.size
+                }
+                .onFailure { syncErrors.add("workout_plans: ${it.message}") }
+        }
+
+        val pendingDays = dao.getPendingWorkoutDays()
+        if (pendingDays.isNotEmpty()) {
+            supabase.pushRowsToTable("workout_days", pendingDays.map { it.toRemoteJson(userId) }, token)
+                .onSuccess {
+                    dao.markWorkoutDaysSynced(pendingDays.map { it.id })
+                    pushedCount += pendingDays.size
+                }
+                .onFailure { syncErrors.add("workout_days: ${it.message}") }
+        }
+
+        val pendingExercises = dao.getPendingWorkoutExercises()
+        if (pendingExercises.isNotEmpty()) {
+            supabase.pushRowsToTable("workout_day_exercises", pendingExercises.map { it.toRemoteJson(userId) }, token)
+                .onSuccess {
+                    dao.markWorkoutExercisesSynced(pendingExercises.map { it.id })
+                    pushedCount += pendingExercises.size
+                }
+                .onFailure { syncErrors.add("workout_day_exercises: ${it.message}") }
+        }
+
+        val pendingSetLogs = dao.getPendingWorkoutSetLogs()
+        if (pendingSetLogs.isNotEmpty()) {
+            supabase.pushRowsToTable("workout_set_logs", pendingSetLogs.map { it.toRemoteJson(userId) }, token)
+                .onSuccess {
+                    dao.markWorkoutSetLogsSynced(pendingSetLogs.map { it.id })
+                    pushedCount += pendingSetLogs.size
+                }
+                .onFailure { syncErrors.add("workout_set_logs: ${it.message}") }
+        }
+
+        val pendingMeds = dao.getPendingMedications()
+        if (pendingMeds.isNotEmpty()) {
+            supabase.pushRowsToTable("medications", pendingMeds.map { it.toRemoteJson(userId) }, token)
+                .onSuccess {
+                    dao.markMedicationsSynced(pendingMeds.map { it.id })
+                    pushedCount += pendingMeds.size
+                }
+                .onFailure { syncErrors.add("medications: ${it.message}") }
+        }
+
+        val pendingMedLogs = dao.getPendingMedicationLogs()
+        if (pendingMedLogs.isNotEmpty()) {
+            supabase.pushRowsToTable("medication_logs", pendingMedLogs.map { it.toRemoteJson(userId) }, token)
+                .onSuccess {
+                    dao.markMedicationLogsSynced(pendingMedLogs.map { it.id })
+                    pushedCount += pendingMedLogs.size
+                }
+                .onFailure { syncErrors.add("medication_logs: ${it.message}") }
+        }
+
+        val pendingRoutines = dao.getPendingRoutines()
+        if (pendingRoutines.isNotEmpty()) {
+            supabase.pushRowsToTable("routines", pendingRoutines.map { it.toRemoteJson(userId) }, token)
+                .onSuccess {
+                    dao.markRoutinesSynced(pendingRoutines.map { it.id })
+                    pushedCount += pendingRoutines.size
+                }
+                .onFailure { syncErrors.add("routines: ${it.message}") }
+        }
+
+        val pendingRoutineLogs = dao.getPendingRoutineLogs()
+        if (pendingRoutineLogs.isNotEmpty()) {
+            supabase.pushRowsToTable(
+                tableName = "routine_logs",
+                rows = pendingRoutineLogs.map { it.toRemoteJson(userId) },
+                accessToken = token,
+                onConflict = "routine_id,date_key"
+            )
+                .onSuccess {
+                    dao.markRoutineLogsSynced(pendingRoutineLogs.map { it.id })
+                    pushedCount += pendingRoutineLogs.size
+                }
+                .onFailure { syncErrors.add("routine_logs: ${it.message}") }
         }
 
         val pendingWater = dao.getPendingWaterLogs()
         if (pendingWater.isNotEmpty()) {
-            val rows = pendingWater.map {
-                buildJsonObject {
-                    put("id", it.id)
-                    put("amount_ml", it.amountMl)
-                    put("beverage_type", it.beverageType)
-                    put("date_key", it.dateKey)
-                    put("logged_at", Instant.ofEpochMilli(it.loggedAt).toString())
+            supabase.pushRowsToTable("water_logs", pendingWater.map { it.toRemoteJson(userId) }, token)
+                .onSuccess {
+                    dao.markWaterLogsSynced(pendingWater.map { it.id })
+                    pushedCount += pendingWater.size
                 }
-            }
-            if (supabase.pushRowsToTable("water_logs", rows).isSuccess) {
-                dao.markWaterLogsSynced(pendingWater.map { it.id })
+                .onFailure { syncErrors.add("water_logs: ${it.message}") }
+        }
+
+        // 3. PULL (Supabase -> Room) por delta de updated_at em ordem topológica (LWW)
+        val currentPrefs = prefs.getSnapshot()
+        val sinceIso = if (currentPrefs.lastSyncUserId == userId) currentPrefs.lastSyncIso else null
+        var maxRemoteUpdatedIso: String? = sinceIso
+
+        fun trackCursor(candidateIso: String?) {
+            if (candidateIso.isNullOrBlank()) return
+            val currentMax = maxRemoteUpdatedIso
+            if (currentMax == null || SyncMappers.isoToEpochMs(candidateIso, 0L) > SyncMappers.isoToEpochMs(currentMax, 0L)) {
+                maxRemoteUpdatedIso = candidateIso
             }
         }
 
-        return getSyncStatus()
+        supabase.fetchRowsFromTable("workout_plans", token, sinceIso)
+            .onSuccess { rows ->
+                val toUpsert = rows.mapNotNull { SyncMappers.parseWorkoutPlan(it) }.mapNotNull { (remote, iso) ->
+                    trackCursor(iso)
+                    val local = dao.getWorkoutPlanById(remote.id)
+                    if (SyncMappers.shouldApplyRemote(local?.pendingSync, local?.updatedAt, remote.updatedAt)) remote else null
+                }
+                if (toUpsert.isNotEmpty()) {
+                    dao.upsertPlans(toUpsert)
+                    pulledCount += toUpsert.size
+                }
+            }
+            .onFailure { syncErrors.add("pull workout_plans: ${it.message}") }
+
+        supabase.fetchRowsFromTable("workout_days", token, sinceIso)
+            .onSuccess { rows ->
+                val toUpsert = rows.mapNotNull { SyncMappers.parseWorkoutDay(it) }.mapNotNull { (remote, iso) ->
+                    trackCursor(iso)
+                    val local = dao.getWorkoutDayById(remote.id)
+                    if (SyncMappers.shouldApplyRemote(local?.pendingSync, local?.updatedAt, remote.updatedAt)) remote else null
+                }
+                if (toUpsert.isNotEmpty()) {
+                    dao.upsertDays(toUpsert)
+                    pulledCount += toUpsert.size
+                }
+            }
+            .onFailure { syncErrors.add("pull workout_days: ${it.message}") }
+
+        supabase.fetchRowsFromTable("workout_day_exercises", token, sinceIso)
+            .onSuccess { rows ->
+                val toUpsert = rows.mapNotNull { SyncMappers.parseWorkoutExercise(it) }.mapNotNull { (remote, iso) ->
+                    trackCursor(iso)
+                    val local = dao.getWorkoutExerciseById(remote.id)
+                    if (SyncMappers.shouldApplyRemote(local?.pendingSync, local?.updatedAt, remote.updatedAt)) remote else null
+                }
+                if (toUpsert.isNotEmpty()) {
+                    dao.upsertWorkoutExercises(toUpsert)
+                    pulledCount += toUpsert.size
+                }
+            }
+            .onFailure { syncErrors.add("pull workout_day_exercises: ${it.message}") }
+
+        supabase.fetchRowsFromTable("workout_set_logs", token, sinceIso)
+            .onSuccess { rows ->
+                val toUpsert = rows.mapNotNull { SyncMappers.parseWorkoutSetLog(it) }.mapNotNull { (remote, iso) ->
+                    trackCursor(iso)
+                    val local = dao.getWorkoutSetLogById(remote.id)
+                    if (SyncMappers.shouldApplyRemote(local?.pendingSync, local?.updatedAt, remote.updatedAt)) remote else null
+                }
+                if (toUpsert.isNotEmpty()) {
+                    dao.upsertSetLogs(toUpsert)
+                    pulledCount += toUpsert.size
+                }
+            }
+            .onFailure { syncErrors.add("pull workout_set_logs: ${it.message}") }
+
+        supabase.fetchRowsFromTable("medications", token, sinceIso)
+            .onSuccess { rows ->
+                val toUpsert = rows.mapNotNull { SyncMappers.parseMedication(it) }.mapNotNull { (remote, iso) ->
+                    trackCursor(iso)
+                    val local = dao.getMedicationById(remote.id)
+                    if (SyncMappers.shouldApplyRemote(local?.pendingSync, local?.updatedAt, remote.updatedAt)) remote else null
+                }
+                if (toUpsert.isNotEmpty()) {
+                    dao.upsertMedications(toUpsert)
+                    toUpsert.filter { it.isActive }.forEach { alarmScheduler.scheduleDaily(it) }
+                    pulledCount += toUpsert.size
+                }
+            }
+            .onFailure { syncErrors.add("pull medications: ${it.message}") }
+
+        supabase.fetchRowsFromTable("medication_logs", token, sinceIso)
+            .onSuccess { rows ->
+                val toUpsert = rows.mapNotNull { SyncMappers.parseMedicationLog(it) }.mapNotNull { (remote, iso) ->
+                    trackCursor(iso)
+                    val local = dao.getMedicationLogById(remote.id)
+                    if (SyncMappers.shouldApplyRemote(local?.pendingSync, local?.updatedAt, remote.updatedAt)) remote else null
+                }
+                if (toUpsert.isNotEmpty()) {
+                    dao.upsertMedicationLogs(toUpsert)
+                    pulledCount += toUpsert.size
+                }
+            }
+            .onFailure { syncErrors.add("pull medication_logs: ${it.message}") }
+
+        supabase.fetchRowsFromTable("routines", token, sinceIso)
+            .onSuccess { rows ->
+                val toUpsert = rows.mapNotNull { SyncMappers.parseRoutine(it) }.mapNotNull { (remote, iso) ->
+                    trackCursor(iso)
+                    val local = dao.getRoutineById(remote.id)
+                    if (SyncMappers.shouldApplyRemote(local?.pendingSync, local?.updatedAt, remote.updatedAt)) remote else null
+                }
+                if (toUpsert.isNotEmpty()) {
+                    dao.upsertRoutines(toUpsert)
+                    pulledCount += toUpsert.size
+                }
+            }
+            .onFailure { syncErrors.add("pull routines: ${it.message}") }
+
+        supabase.fetchRowsFromTable("routine_logs", token, sinceIso)
+            .onSuccess { rows ->
+                val toUpsert = rows.mapNotNull { SyncMappers.parseRoutineLog(it) }.mapNotNull { (remote, iso) ->
+                    trackCursor(iso)
+                    val local = dao.getRoutineLogById(remote.id)
+                    if (SyncMappers.shouldApplyRemote(local?.pendingSync, local?.updatedAt, remote.updatedAt)) remote else null
+                }
+                if (toUpsert.isNotEmpty()) {
+                    dao.upsertRoutineLogs(toUpsert)
+                    pulledCount += toUpsert.size
+                }
+            }
+            .onFailure { syncErrors.add("pull routine_logs: ${it.message}") }
+
+        supabase.fetchRowsFromTable("water_logs", token, sinceIso)
+            .onSuccess { rows ->
+                val toUpsert = rows.mapNotNull { SyncMappers.parseWaterLog(it) }.mapNotNull { (remote, iso) ->
+                    trackCursor(iso)
+                    val local = dao.getWaterLogById(remote.id)
+                    if (SyncMappers.shouldApplyRemote(local?.pendingSync, local?.updatedAt, remote.updatedAt)) remote else null
+                }
+                if (toUpsert.isNotEmpty()) {
+                    dao.upsertWaterLogs(toUpsert)
+                    pulledCount += toUpsert.size
+                }
+            }
+            .onFailure { syncErrors.add("pull water_logs: ${it.message}") }
+
+        if (syncErrors.isEmpty()) {
+            prefs.setLastSyncCursor(userId, maxRemoteUpdatedIso ?: Instant.now().toString())
+        }
+
+        val summary = if (syncErrors.isEmpty()) {
+            "Sincronizado (${session.email}) • ↑$pushedCount enviado(s), ↓$pulledCount recebido(s)"
+        } else {
+            "Sync parcial (${syncErrors.size} erro(s)): ${syncErrors.first()}"
+        }
+
+        return getSyncStatus(summary)
+    }
+
+    private suspend fun triggerSyncIfAuthenticated() {
+        if (supabase.isConfigured && authStore.getSession() != null) {
+            enqueueBackgroundSync()
+        }
     }
 
     private suspend fun getCurrentCatalog(): List<ExerciseGuide> {

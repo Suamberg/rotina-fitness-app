@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.FitnessCenter
@@ -86,11 +87,34 @@ fun TodayScreen(viewModel: MainViewModel) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                IconButton(onClick = { viewModel.triggerSync() }) {
+                IconButton(onClick = { viewModel.openAuthDialog() }) {
                     Icon(
-                        imageVector = if (syncStatus.supabaseConfigured) Icons.Filled.CloudDone else Icons.Filled.CloudOff,
+                        imageVector = Icons.Filled.AccountCircle,
+                        contentDescription = "Conta Supabase",
+                        tint = if (syncStatus.isAuthenticated) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                }
+                IconButton(
+                    onClick = {
+                        if (syncStatus.supabaseConfigured && !syncStatus.isAuthenticated) {
+                            viewModel.openAuthDialog()
+                        } else {
+                            viewModel.triggerSync()
+                        }
+                    }
+                ) {
+                    Icon(
+                        imageVector = if (syncStatus.supabaseConfigured && syncStatus.isAuthenticated) {
+                            Icons.Filled.CloudDone
+                        } else {
+                            Icons.Filled.CloudOff
+                        },
                         contentDescription = "Sincronizar com Supabase",
-                        tint = if (syncStatus.supabaseConfigured) {
+                        tint = if (syncStatus.supabaseConfigured && syncStatus.isAuthenticated) {
                             MaterialTheme.colorScheme.primary
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
@@ -101,7 +125,8 @@ fun TodayScreen(viewModel: MainViewModel) {
             Text(
                 text = syncStatus.lastMessage,
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.clickable { viewModel.openAuthDialog() }
             )
         }
 

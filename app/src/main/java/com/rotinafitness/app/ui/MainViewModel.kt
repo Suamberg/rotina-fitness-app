@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.rotinafitness.app.data.local.UserPreferences
 import com.rotinafitness.app.data.repository.FitnessRepository
 import com.rotinafitness.app.domain.model.ActiveWorkoutPlanState
+import com.rotinafitness.app.domain.model.AuthSession
+import com.rotinafitness.app.domain.model.AuthSignUpResult
 import com.rotinafitness.app.domain.model.ExerciseGuide
 import com.rotinafitness.app.domain.model.MedicationTodayItem
 import com.rotinafitness.app.domain.model.RoutineTodayItem
@@ -29,6 +31,22 @@ enum class AppTab(val label: String) {
     HYDRATION("Água"),
     ROUTINE("Rotina")
 }
+
+enum class AuthMode(val label: String) {
+    LOGIN("Entrar"),
+    SIGNUP("Criar conta"),
+    MAGIC_LINK("Magic Link")
+}
+
+data class AuthDialogState(
+    val isVisible: Boolean = false,
+    val mode: AuthMode = AuthMode.LOGIN,
+    val email: String = "",
+    val password: String = "",
+    val isLoading: Boolean = false,
+    val errorMessage: String? = null,
+    val infoMessage: String? = null
+)
 
 data class ImportDialogState(
     val isVisible: Boolean = false,
@@ -74,6 +92,9 @@ class MainViewModel(
     val preferences: StateFlow<UserPreferences> = repository.preferences
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserPreferences())
 
+    val authSession: StateFlow<AuthSession?> = repository.authSession
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
     private val _selectedTab = MutableStateFlow(AppTab.TODAY)
     val selectedTab: StateFlow<AppTab> = _selectedTab.asStateFlow()
 
@@ -82,6 +103,9 @@ class MainViewModel(
 
     private val _importState = MutableStateFlow(ImportDialogState())
     val importState: StateFlow<ImportDialogState> = _importState.asStateFlow()
+
+    private val _authDialogState = MutableStateFlow(AuthDialogState())
+    val authDialogState: StateFlow<AuthDialogState> = _authDialogState.asStateFlow()
 
     private val _restTimer = MutableStateFlow(RestTimerState())
     val restTimer: StateFlow<RestTimerState> = _restTimer.asStateFlow()
@@ -96,6 +120,11 @@ class MainViewModel(
 
     init {
         refreshSyncStatus()
+        viewModelScope.launch {
+            repository.authSession.collect {
+                _syncStatus.value = repository.getSyncStatus()
+            }
+        }
     }
 
     fun selectTab(tab: AppTab) {
@@ -110,6 +139,121 @@ class MainViewModel(
         _snackbarMessage.value = null
     }
 
+    // ---------- AUTH ----------
+    fun openAuthDialog() {
+        _authDialogState.update {
+            it.copy(isVisible = true, errorMessage = null, infoMessage = null)
+        }
+        refreshSyncStatus()
+    }
+
+    fun dismissAuthDialog() {
+        _authDialogState.update {
+            it.copy(isVisible = false, password = "", errorMessage = null, infoMessage = null)
+        }
+    }
+
+    fun setAuthMode(mode: AuthMode) {
+        _authDialogState.update {
+            it.copy(mode = mode, errorMessage = null, infoMessage = null)
+        }
+    }
+
+    fun updateAuthEmail(email: String) {
+        _authDialogState.update { it.copy(email = email, errorMessage = null, infoMessage = null) }
+    }
+
+    fun updateAuthPassword(password: String) {
+        _authDialogState.update { it.copy(password = password, errorMessage = null, infoMessage = null) }
+    }
+
+    fun submitAuth() {
+        val state = _authDialogState.value
+        viewModelScope.launch {
+            _authDialogState.update { it.copy(isLoading = true, errorMessage = null, infoMessage = null) }
+            when (state.mode) {
+                AuthMode.LOGIN -> {
+                    repository.signInWithPassword(state.email, state.password)
+                        .onSuccess { session ->
+                            _authDialogState.value = AuthDialogState(isVisible = false)
+                            _snackbarMessage.value = "Bem-vindo, ${session.email}! Sincronizando..."
+                            _syncStatus.value = repository.syncWithSupabase()
+                        }
+                        .onFailure { err ->
+                            _authDialogState.update {
+                                it.copy(isLoading = false, errorMessage = err.message ?: "Erro ao entrar.")
+                            }
+                        }
+                }
+                AuthMode.SIGNUP -> {
+                    repository.signUpWithPassword(state.email, state.password)
+                        .onSuccess { result ->
+                            when (result) {
+                                is AuthSignUpResult.SignedIn -> {
+                                    _authDialogState.value = AuthDialogState(isVisible = false)
+                                    _snackbarMessage.value = "Conta criada (${result.session.email})! Sincronizando..."
+                                    _syncStatus.value = repository.syncWithSupabase()
+                                }
+                                is AuthSignUpResult.ConfirmationRequired -> {
+                                    _authDialogState.update {
+                                        it.copy(
+                                            isLoading = false,
+                                            password = "",
+                                            infoMessage = "Enviamos um e-mail de confirmação para ${result.email}. Confirme e clique em Entrar."
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        .onFailure { err ->
+                            _authDialogState.update {
+                                it.copy(isLoading = false, errorMessage = err.message ?: "Erro ao criar conta.")
+                            }
+                        }
+                }
+                AuthMode.MAGIC_LINK -> {
+                    repository.sendMagicLink(state.email)
+                        .onSuccess {
+                            _authDialogState.update {
+                                it.copy(
+                                    isLoading = false,
+                                    infoMessage = "Magic Link enviado para ${state.email.trim()}. Abra o link no seu celular para concluir o login."
+                                )
+                            }
+                        }
+                        .onFailure { err ->
+                            _authDialogState.update {
+                                it.copy(isLoading = false, errorMessage = err.message ?: "Erro ao enviar Magic Link.")
+                            }
+                        }
+                }
+            }
+        }
+    }
+
+    fun handleAuthCallbackDeepLink(fragment: String?, query: String?) {
+        viewModelScope.launch {
+            repository.completeAuthCallback(fragment, query)
+                .onSuccess { session ->
+                    _authDialogState.value = AuthDialogState(isVisible = false)
+                    _snackbarMessage.value = "Login via Magic Link concluído (${session.email})!"
+                    _syncStatus.value = repository.syncWithSupabase()
+                }
+                .onFailure { err ->
+                    _snackbarMessage.value = err.message ?: "Não foi possível concluir o login pelo link."
+                }
+        }
+    }
+
+    fun signOut() {
+        viewModelScope.launch {
+            repository.signOut()
+            _authDialogState.value = AuthDialogState(isVisible = false)
+            _syncStatus.value = repository.getSyncStatus()
+            _snackbarMessage.value = "Você saiu da conta. Seus dados continuam salvos localmente."
+        }
+    }
+
     // ---------- WATER ----------
     fun addWater(amountMl: Int, beverageType: String = "Água") {
         viewModelScope.launch {
@@ -122,6 +266,7 @@ class MainViewModel(
     fun deleteWater(id: String) {
         viewModelScope.launch {
             repository.removeWaterLog(id)
+            refreshSyncStatus()
         }
     }
 
@@ -163,6 +308,7 @@ class MainViewModel(
         viewModelScope.launch {
             repository.addMedication(name, dosage, instructions, scheduleTime, stockCount)
             _snackbarMessage.value = "Remédio '$name' cadastrado com alarme às $scheduleTime"
+            refreshSyncStatus()
         }
     }
 
@@ -170,6 +316,7 @@ class MainViewModel(
         viewModelScope.launch {
             repository.refillMedicationStock(medicationId, amount)
             _snackbarMessage.value = "Estoque reposto (+$amount unidades)"
+            refreshSyncStatus()
         }
     }
 
@@ -186,6 +333,7 @@ class MainViewModel(
         viewModelScope.launch {
             repository.addRoutine(title, description, listOf(1, 2, 3, 4, 5, 6, 7), reminderTime)
             _snackbarMessage.value = "Hábito '$title' adicionado à rotina"
+            refreshSyncStatus()
         }
     }
 
@@ -202,6 +350,7 @@ class MainViewModel(
             repository.logWorkoutSet(workoutExerciseId, nextSetNumber, repsCompleted, weightKg)
             startRestTimer(restSeconds, exerciseName)
             _snackbarMessage.value = "Série $nextSetNumber registrada ($weightKg kg x $repsCompleted)"
+            refreshSyncStatus()
         }
     }
 
@@ -368,6 +517,7 @@ class MainViewModel(
             _selectedDayIndex.value = 0
             _importState.value = ImportDialogState(isVisible = false)
             _snackbarMessage.value = "Ficha '${payload.title}' importada com sucesso!"
+            refreshSyncStatus()
         }
     }
 

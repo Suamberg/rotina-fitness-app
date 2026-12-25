@@ -4,26 +4,31 @@ Este arquivo orienta automaticamente qualquer nova sessão aberta no projeto **R
 
 ---
 
-## Tarefa 1 (Imediata — Supabase MCP)
-Provisionar o backend completo usando a skill `.agents/skills/supabase-mcp-setup/SKILL.md`:
-1. Confirmar disponibilidade das ferramentas do MCP do Supabase (`list_projects`, `apply_migration`, `execute_sql`, `deploy_edge_function`, `get_project_url`, `get_publishable_keys`).
-   - Se o MCP ainda não estiver conectado nesta sessão, exibir `<plugin-card catalog-id="supabase"></plugin-card>` em sua própria linha e aguardar o usuário conectar/reiniciar a sessão.
-2. Aplicar `supabase/migrations/20261225000001_initial_schema.sql` via `apply_migration` (`name: "initial_schema"`).
-3. Popular `supabase/seed.sql` via `execute_sql` (16 exercícios em PT-BR + fichas modelo `TR-2026` e `INIC-01`).
-4. Publicar `supabase/functions/parse-workout/index.ts` via `deploy_edge_function` (`name: "parse-workout"`, `verify_jwt: false`).
-5. Obter `SUPABASE_URL` e `SUPABASE_ANON_KEY` (nunca `service_role` key) e gravar em `local.properties` preservando `sdk.dir=/opt/android-sdk`.
-6. Validar no Postgres (`select count(*) from public.exercises;` = `16` e `share_code` em `public.shared_workout_templates` = `INIC-01`, `TR-2026`) e rodar `./gradlew testDebugUnitTest assembleDebug`.
+## Tarefa 1 (Concluída — Supabase MCP)
+- [x] Projeto Supabase criado e ativo: `rotina-fitness` (`hqysrfrzughzxrnpvfms`, região `sa-east-1`).
+- [x] Migration inicial aplicada (`supabase/migrations/20261225000001_initial_schema.sql`) + migration de otimização RLS/índices e colunas de sync (`supabase/migrations/20261225000002_sync_columns_and_rls_optimization.sql`).
+- [x] Seed aplicado (`public.exercises` = `16` exercícios em PT-BR; `public.shared_workout_templates` = `INIC-01`, `TR-2026`).
+- [x] Edge Function `parse-workout` publicada (`verify_jwt: false`) e validada via HTTP 200.
+- [x] `local.properties` configurado localmente (fora do Git) com `sdk.dir`, `SUPABASE_URL` e chave pública publishable (`SUPABASE_ANON_KEY`).
+- [x] Validado `./gradlew testDebugUnitTest assembleDebug` com sucesso.
 
-## Tarefa 2 (Autenticação Supabase Auth)
-- Adicionar tela/fluxo de login e cadastro por e-mail/senha ou magic link no app Android usando `/auth/v1` via `Ktor` (`SupabaseRestClient`).
-- Persistir sessão (`access_token`, `refresh_token`, `user_id`) de forma segura e enviar `Authorization: Bearer <access_token>` nas requisições autenticadas para atender às políticas RLS (`auth.uid() = user_id`).
+## Tarefa 2 (Concluída — Autenticação Supabase Auth)
+- [x] Fluxo de login, cadastro por e-mail/senha e Magic Link (`rotinafitness://auth/callback`) implementado via `/auth/v1` em `SupabaseRestClient` + `AuthDialog` (acessível no topo da `TodayScreen`).
+- [x] Persistência segura da sessão (`access_token`, `refresh_token`, `user_id`, `email`, `expires_at`) com criptografia AES-256-GCM no `AndroidKeyStore` (`SecureAuthSessionStore`) e refresh automático de token expirado.
+- [x] Envio de `Authorization: Bearer <access_token>` nas requisições autenticadas para atender às políticas RLS (`(select auth.uid()) = user_id`), mantendo modo 100% offline-first quando deslogado.
 
-## Tarefa 3 (Sincronização Bidirecional Completa)
-- Expandir `SupabaseRestClient` e agendar um worker periódico no `WorkManager` para sincronizar (`push` de registros com `pendingSync = true` e `pull` por `updated_at`) as tabelas:
+## Tarefa 3 (Concluída — Sincronização Bidirecional Completa)
+- [x] `SupabaseRestClient`, `SyncMappers`, `AppDao` e `FitnessRepository` expandidos com push (`pendingSync = true`) e delta pull (`updated_at > lastSyncIso` com resolução Last-Write-Wins) em ordem topológica para todas as 9 tabelas:
   - `workout_plans`, `workout_days`, `workout_day_exercises`, `workout_set_logs`
   - `medications`, `medication_logs`
   - `routines`, `routine_logs`
-  - `water_logs` (já possui push inicial)
+  - `water_logs`
+- [x] Worker periódico e sob demanda no `WorkManager` (`SupabaseSyncWorker`, a cada 30 min com `NetworkType.CONNECTED` e reagendado no boot).
 
-## Tarefa 4 (Qualidade & CI/CD)
-- Criar workflow GitHub Actions (`.github/workflows/android-ci.yml`) executando `./gradlew testDebugUnitTest assembleDebug` a cada push e pull request na branch `main`.
+## Tarefa 4 (Concluída — Qualidade & CI/CD)
+- [x] Workflow GitHub Actions criado em `.github/workflows/android-ci.yml` executando `./gradlew testDebugUnitTest assembleDebug` em `push` e `pull_request` para `main`, com upload do relatório de testes e APK debug.
+
+## Próximas Evoluções Sugeridas (Backlog)
+- Configurar Redirect URL `rotinafitness://auth/callback` no painel Authentication > URL Configuration do Supabase para habilitar o retorno direto de Magic Links em dispositivos reais.
+- Adicionar testes instrumentados (`androidTest`) para fluxos Compose e migrações Room.
+- Adicionar suporte a exclusão sincronizada (tombstones / `deleted_at`) para `water_logs` e `medication_logs` desmarcados.
