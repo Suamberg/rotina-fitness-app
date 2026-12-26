@@ -59,7 +59,10 @@ data class WorkoutExerciseDetail(
     val trainerNotes: String,
     val sortOrder: Int,
     val completedSetsToday: Int,
-    val lastWeightKg: Double?
+    val lastWeightKg: Double?,
+    val bestWeightKg: Double? = null,
+    val estimatedOneRmKg: Double? = null,
+    val recentSetsSummary: List<String> = emptyList()
 )
 
 data class WorkoutDayWithExercises(
@@ -100,7 +103,8 @@ data class RoutineTodayItem(
     val description: String,
     val frequencyDays: List<Int>,
     val reminderTime: String?,
-    val completedToday: Boolean
+    val completedToday: Boolean,
+    val streakDays: Int = 0
 )
 
 data class WaterLogItem(
@@ -109,6 +113,15 @@ data class WaterLogItem(
     val beverageType: String,
     val loggedAt: Long
 )
+
+data class DailyWaterSummary(
+    val dateKey: String,
+    val dayLabel: String,
+    val totalMl: Int,
+    val goalMl: Int
+) {
+    val goalMet: Boolean get() = totalMl >= goalMl
+}
 
 data class SyncStatus(
     val supabaseConfigured: Boolean = false,

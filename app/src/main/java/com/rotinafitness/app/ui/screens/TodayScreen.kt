@@ -312,6 +312,13 @@ fun TodayScreen(viewModel: MainViewModel) {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                        if (routine.streakDays > 0) {
+                            Text(
+                                text = "${routine.streakDays} dia(s) seguidos",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.tertiary
+                            )
+                        }
                     }
                     routine.reminderTime?.let {
                         Text(

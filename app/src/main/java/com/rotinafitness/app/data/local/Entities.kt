@@ -163,3 +163,11 @@ data class RoutineLogEntity(
     val updatedAt: Long,
     val pendingSync: Boolean = true
 )
+
+@Entity(tableName = "pending_deletions")
+data class PendingDeletionEntity(
+    @PrimaryKey val id: String,
+    val tableName: String,
+    val recordId: String,
+    val deletedAt: Long
+)

@@ -9,6 +9,7 @@ import com.rotinafitness.app.data.repository.FitnessRepository
 import com.rotinafitness.app.notifications.ExactMedicationAlarmScheduler
 import com.rotinafitness.app.notifications.HydrationReminderWorker
 import com.rotinafitness.app.notifications.SupabaseSyncWorker
+import com.rotinafitness.app.widget.HydrationWidgetProvider
 
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
@@ -29,6 +30,9 @@ class AppContainer(context: Context) {
         },
         enqueueBackgroundSync = {
             SupabaseSyncWorker.enqueueImmediate(appContext)
+        },
+        onWaterChanged = {
+            HydrationWidgetProvider.refreshAll(appContext)
         }
     )
 

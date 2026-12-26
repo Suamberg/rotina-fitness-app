@@ -5,9 +5,11 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.rotinafitness.app.data.local.UserPreferences
 import com.rotinafitness.app.data.repository.FitnessRepository
+import com.rotinafitness.app.domain.calculator.FitnessCalculators
 import com.rotinafitness.app.domain.model.ActiveWorkoutPlanState
 import com.rotinafitness.app.domain.model.AuthSession
 import com.rotinafitness.app.domain.model.AuthSignUpResult
+import com.rotinafitness.app.domain.model.DailyWaterSummary
 import com.rotinafitness.app.domain.model.ExerciseGuide
 import com.rotinafitness.app.domain.model.MedicationTodayItem
 import com.rotinafitness.app.domain.model.RoutineTodayItem
@@ -23,6 +25,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 enum class AppTab(val label: String) {
     TODAY("Hoje"),
@@ -61,6 +65,13 @@ data class ImportDialogState(
     val isLoading: Boolean = false
 )
 
+data class ShareDialogState(
+    val isVisible: Boolean = false,
+    val generatedCode: String? = null,
+    val isPublishing: Boolean = false,
+    val errorMessage: String? = null
+)
+
 data class RestTimerState(
     val isRunning: Boolean = false,
     val secondsRemaining: Int = 0,
@@ -70,6 +81,11 @@ data class RestTimerState(
 class MainViewModel(
     private val repository: FitnessRepository
 ) : ViewModel() {
+
+    private val shareJson = Json {
+        prettyPrint = true
+        encodeDefaults = true
+    }
 
     val activePlan: StateFlow<ActiveWorkoutPlanState?> = repository.activeWorkoutPlan
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
@@ -89,6 +105,12 @@ class MainViewModel(
     val totalWaterMl: StateFlow<Int> = repository.totalWaterTodayMl
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
+    val weeklyWaterSummary: StateFlow<List<DailyWaterSummary>> = repository.weeklyWaterSummary
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val waterStreakDays: StateFlow<Int> = repository.waterStreakDays
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
     val preferences: StateFlow<UserPreferences> = repository.preferences
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserPreferences())
 
@@ -103,6 +125,9 @@ class MainViewModel(
 
     private val _importState = MutableStateFlow(ImportDialogState())
     val importState: StateFlow<ImportDialogState> = _importState.asStateFlow()
+
+    private val _shareState = MutableStateFlow(ShareDialogState())
+    val shareState: StateFlow<ShareDialogState> = _shareState.asStateFlow()
 
     private val _authDialogState = MutableStateFlow(AuthDialogState())
     val authDialogState: StateFlow<AuthDialogState> = _authDialogState.asStateFlow()
@@ -320,6 +345,14 @@ class MainViewModel(
         }
     }
 
+    fun archiveMedication(med: MedicationTodayItem) {
+        viewModelScope.launch {
+            repository.archiveMedication(med.id)
+            _snackbarMessage.value = "Remédio '${med.name}' arquivado"
+            refreshSyncStatus()
+        }
+    }
+
     // ---------- ROUTINES ----------
     fun toggleRoutine(routine: RoutineTodayItem) {
         viewModelScope.launch {
@@ -337,6 +370,71 @@ class MainViewModel(
         }
     }
 
+    fun archiveRoutine(routine: RoutineTodayItem) {
+        viewModelScope.launch {
+            repository.archiveRoutine(routine.id)
+            _snackbarMessage.value = "Hábito '${routine.title}' arquivado"
+            refreshSyncStatus()
+        }
+    }
+
+    // ---------- CUSTOM EXERCISES & SHARE ----------
+    fun addCustomExercise(
+        namePt: String,
+        equipment: String,
+        primaryMuscle: String,
+        instructionsText: String
+    ) {
+        if (namePt.isBlank()) return
+        viewModelScope.launch {
+            val steps = instructionsText.lineSequence().map { it.trim() }.filter { it.isNotBlank() }.toList()
+            val created = repository.addCustomExercise(namePt, equipment, primaryMuscle, steps)
+            _snackbarMessage.value = "Exercício '${created.namePt}' adicionado ao catálogo!"
+        }
+    }
+
+    fun openShareDialog() {
+        _shareState.value = ShareDialogState(isVisible = true)
+    }
+
+    fun dismissShareDialog() {
+        _shareState.value = ShareDialogState(isVisible = false)
+    }
+
+    fun buildWhatsAppShareText(shareCode: String? = _shareState.value.generatedCode): String {
+        val plan = activePlan.value ?: return ""
+        return FitnessCalculators.formatWorkoutForWhatsApp(plan, shareCode)
+    }
+
+    fun buildCanonicalJson(): String {
+        val plan = activePlan.value ?: return "{}"
+        return shareJson.encodeToString(FitnessCalculators.toCanonicalPayload(plan))
+    }
+
+    fun publishCloudShareCode() {
+        val plan = activePlan.value ?: return
+        viewModelScope.launch {
+            _shareState.update { it.copy(isPublishing = true, errorMessage = null) }
+            repository.publishActiveWorkoutShareCode(plan)
+                .onSuccess { code ->
+                    _shareState.update { it.copy(isPublishing = false, generatedCode = code) }
+                    _snackbarMessage.value = "Código '$code' publicado na nuvem!"
+                }
+                .onFailure { err ->
+                    _shareState.update {
+                        it.copy(
+                            isPublishing = false,
+                            errorMessage = err.message ?: "Erro ao publicar código."
+                        )
+                    }
+                }
+        }
+    }
+
+    fun showMessage(message: String) {
+        _snackbarMessage.value = message
+    }
+
     // ---------- WORKOUT & TIMER ----------
     fun logSet(
         workoutExerciseId: String,
@@ -351,6 +449,16 @@ class MainViewModel(
             startRestTimer(restSeconds, exerciseName)
             _snackbarMessage.value = "Série $nextSetNumber registrada ($weightKg kg x $repsCompleted)"
             refreshSyncStatus()
+        }
+    }
+
+    fun undoLastSet(workoutExerciseId: String, exerciseName: String) {
+        viewModelScope.launch {
+            val removed = repository.undoLastWorkoutSet(workoutExerciseId)
+            if (removed) {
+                _snackbarMessage.value = "Última série de $exerciseName removida"
+                refreshSyncStatus()
+            }
         }
     }
 

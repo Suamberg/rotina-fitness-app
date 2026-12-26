@@ -11,6 +11,7 @@ import io.ktor.client.call.body
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.HttpRequestBuilder
+import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -33,6 +34,15 @@ private data class RemoteTemplateRow(
     val title: String,
     @SerialName("trainer_name") val trainerName: String = "Personal Trainer",
     val payload: WorkoutImportPayload
+)
+
+@Serializable
+private data class PublishTemplateRequest(
+    @SerialName("share_code") val shareCode: String,
+    val title: String,
+    @SerialName("trainer_name") val trainerName: String,
+    val payload: WorkoutImportPayload,
+    @SerialName("created_by") val createdBy: String
 )
 
 @Serializable
@@ -337,6 +347,53 @@ class SupabaseRestClient(
             error(extractErrorMessage(response, "Falha ao baixar '$tableName' (HTTP ${response.status.value})."))
         }
         response.body<List<JsonObject>>()
+    }
+
+    suspend fun deleteRowFromTable(
+        tableName: String,
+        recordId: String,
+        accessToken: String
+    ): Result<Unit> = runCatching {
+        check(isConfigured) { "Supabase não configurado em local.properties." }
+        require(accessToken.isNotBlank()) { "Usuário não autenticado para remover dados." }
+        val uuid = SyncMappers.ensureUuid(recordId)
+        val response = client.delete("$baseUrl/rest/v1/$tableName") {
+            url {
+                parameters.append("id", "eq.$uuid")
+            }
+            applySupabaseHeaders(accessToken)
+        }
+        if (!response.status.isSuccess()) {
+            error(extractErrorMessage(response, "Falha ao remover '$tableName/$uuid' (HTTP ${response.status.value})."))
+        }
+    }
+
+    suspend fun publishSharedWorkoutTemplate(
+        shareCode: String,
+        payload: WorkoutImportPayload,
+        userId: String,
+        accessToken: String
+    ): Result<String> = runCatching {
+        check(isConfigured) { "Supabase não configurado em local.properties." }
+        require(accessToken.isNotBlank()) { "Entre na sua conta para publicar um código na nuvem." }
+        val normalizedCode = shareCode.trim().uppercase()
+        val body = PublishTemplateRequest(
+            shareCode = normalizedCode,
+            title = payload.title.ifBlank { "Ficha Compartilhada" },
+            trainerName = payload.trainerName.ifBlank { "Personal Trainer" },
+            payload = payload,
+            createdBy = userId
+        )
+        val response = client.post("$baseUrl/rest/v1/shared_workout_templates") {
+            applySupabaseHeaders(accessToken)
+            header("Prefer", "return=minimal")
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+        if (!response.status.isSuccess()) {
+            error(extractErrorMessage(response, "Falha ao publicar código '$normalizedCode' (HTTP ${response.status.value})."))
+        }
+        normalizedCode
     }
 
     private fun SupabaseAuthResponse.toAuthSession(fallbackEmail: String): AuthSession? {

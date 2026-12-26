@@ -8,11 +8,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -40,6 +43,8 @@ import java.time.format.DateTimeFormatter
 fun HydrationScreen(viewModel: MainViewModel) {
     val totalWaterMl by viewModel.totalWaterMl.collectAsStateWithLifecycle()
     val waterLogs by viewModel.waterLogs.collectAsStateWithLifecycle()
+    val weeklySummary by viewModel.weeklyWaterSummary.collectAsStateWithLifecycle()
+    val streakDays by viewModel.waterStreakDays.collectAsStateWithLifecycle()
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
 
     val progress = (totalWaterMl.toFloat() / prefs.dailyWaterGoalMl.coerceAtLeast(1)).coerceIn(0f, 1f)
@@ -54,7 +59,18 @@ fun HydrationScreen(viewModel: MainViewModel) {
     ) {
         item {
             Spacer(modifier = Modifier.height(8.dp))
-            Text("Consumo de Água", style = MaterialTheme.typography.headlineSmall)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Consumo de Água", style = MaterialTheme.typography.headlineSmall)
+                AssistChip(
+                    onClick = {},
+                    leadingIcon = { Icon(Icons.Filled.LocalFireDepartment, contentDescription = null) },
+                    label = { Text("Sequência: $streakDays dia(s)") }
+                )
+            }
         }
 
         item {
@@ -101,6 +117,50 @@ fun HydrationScreen(viewModel: MainViewModel) {
                 }
                 OutlinedButton(onClick = { viewModel.addWater(500, "Garrafa") }, modifier = Modifier.weight(1f)) {
                     Text("+500 ml")
+                }
+            }
+        }
+
+        if (weeklySummary.isNotEmpty()) {
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val metCount = weeklySummary.count { it.goalMet }
+                        Text(
+                            text = "Últimos 7 Dias ($metCount/7 metas batidas)",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        weeklySummary.forEach { day ->
+                            val dayProgress = (day.totalMl.toFloat() / day.goalMl.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = day.dayLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (day.goalMet) FontWeight.Bold else FontWeight.Normal,
+                                    modifier = Modifier.width(34.dp)
+                                )
+                                LinearProgressIndicator(
+                                    progress = { dayProgress },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(8.dp)
+                                )
+                                Text(
+                                    text = "${day.totalMl} ml",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (day.goalMet) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.width(64.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

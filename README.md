@@ -4,21 +4,23 @@ Aplicativo Android nativo em **Kotlin + Jetpack Compose (Material 3)** com arqui
 
 ## O que está pronto neste projeto
 
-1. **Tela Hoje**: Progresso de água (`+250 ml` / `+500 ml`), treino do dia, remédios com confirmação de dose (baixa automática de estoque e alerta de estoque baixo) e checklist da rotina diária.
-2. **Treino & Guia de Exercícios**:
-   - Divisões (`Treino A`, `B`, `C`), registro de séries/carga (`kg`)/repetições e **cronômetro de descanso ao vivo** (`-15s`, `+15s`, `Pular`).
-   - Botão **Guia de Execução e Postura** com recomendação do personal em destaque, músculos primários/secundários, equipamento, passo a passo numerado e erros comuns.
-   - **3 canais simples para importar fichas** (botão **Importar** ou compartilhamento direto do Android):
+1. **Tela Hoje**: Progresso de água (`+250 ml` / `+500 ml`), login/sync com Supabase, treino do dia, remédios com confirmação de dose (baixa automática de estoque e alerta de estoque baixo) e checklist da rotina com **sequências de dias consecutivos**.
+2. **Treino, Catálogo & Guia de Exercícios**:
+   - Divisões (`Treino A`, `B`, `C`), registro e **desfazer última série**, **PR de carga + 1RM estimado (Epley)** e **cronômetro de descanso ao vivo** (`-15s`, `+15s`, `Pular`).
+   - **Catálogo explorável com 24 exercícios em PT-BR** (busca por nome/músculo, filtro por categoria e cadastro de exercícios personalizados).
+   - **3 canais simples para importar fichas** (botão **Importar**, seletor de arquivo **`.txt` / `.json`** via `OpenDocument` ou compartilhamento direto do Android):
      1. **WhatsApp / Texto**: cole a mensagem do personal (ou use *Compartilhar → RotinaFitness* direto do WhatsApp). O parser reconhece divisões, séries, repetições, descanso e observações, e vincula cada exercício ao guia em português.
-     2. **Código do Personal**: digite códigos como `TR-2026` ou `INIC-01` (ou abra o deep link `rotinafitness://import/TR-2026`).
+     2. **Código do Personal**: digite códigos como `TR-2026` / `INIC-01` ou códigos `PT-XXXX` publicados no Supabase (ou abra `rotinafitness://import/TR-2026`).
      3. **JSON canônico**: importação 100% offline.
-3. **Remédios de Uso Diário**: alarmes exatos via `AlarmManager.setExactAndAllowWhileIdle` (com fallback seguro no Android 12+ caso a permissão não esteja concedida), re-agendamento após reiniciar o aparelho (`BOOT_COMPLETED`) e controle de estoque.
-4. **Consumo de Água**: meta ajustável, botões rápidos (`200 ml`, `300 ml`, `500 ml`), histórico diário e lembretes automáticos via `WorkManager` respeitando janela acordada e parando ao atingir a meta.
-5. **Rotina & Hábitos**: checklist diário e cadastro de novos hábitos.
-6. **Backend Supabase (`supabase/`)**:
-   - `supabase/migrations/20261225000001_initial_schema.sql` — schema completo, `pg_trgm`, `match_exercise_pt`, triggers `updated_at` e RLS em todas as tabelas.
-   - `supabase/seed.sql` — 16 exercícios completos em PT-BR + fichas modelo `TR-2026` e `INIC-01`.
+   - **Compartilhar Ficha**: envie texto formatado de volta para o WhatsApp, copie o JSON canônico ou publique um código curto `PT-XXXX` no Supabase.
+3. **Remédios de Uso Diário**: alarmes exatos via `AlarmManager.setExactAndAllowWhileIdle` (com fallback seguro no Android 12+), re-agendamento após reiniciar o aparelho (`BOOT_COMPLETED`), controle de estoque e arquivamento.
+4. **Consumo de Água**: meta ajustável, botões rápidos (`200 ml`, `300 ml`, `500 ml`), **sequência de metas batidas**, **resumo dos últimos 7 dias**, histórico diário com exclusão sincronizada, lembretes automáticos via `WorkManager` e **Widget nativo de tela inicial (`+250 ml` em 1 toque)**.
+5. **Rotina & Hábitos**: checklist diário, cálculo de **streaks**, arquivamento e cadastro de novos hábitos.
+6. **Backend Supabase (`supabase/`) & Sincronização**:
+   - `supabase/migrations/20261225000001_initial_schema.sql` e `20261225000002_sync_columns_and_rls_optimization.sql` — schema completo, `pg_trgm`, `match_exercise_pt`, triggers `updated_at`, índices de sync e RLS otimizado.
+   - `supabase/seed.sql` — 24 exercícios completos em PT-BR + fichas modelo `TR-2026` e `INIC-01`.
    - `supabase/functions/parse-workout/index.ts` — Edge Function para parsing remoto de treinos e resolução de código curto.
+   - **Room v2 + Tombstones (`pending_deletions`)** + **Supabase Auth** (login/cadastro/Magic Link com armazenamento `AndroidKeyStore`) + `SupabaseSyncWorker` bidirecional (`WorkManager`).
 
 ## Como usar no Antigravity IDE e conectar o MCP do Supabase
 

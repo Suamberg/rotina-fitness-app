@@ -165,6 +165,86 @@ values
   '["Apoie os antebraços no chão com os cotovelos diretamente abaixo dos ombros.","Estenda as pernas formando uma linha reta da cabeça aos calcanhares.","Contraia abdômen e glúteos ao mesmo tempo mantendo respiração fluida.","Sustente a posição pelo tempo prescrito sem deixar o quadril cair."]'::jsonb,
   '["Deixar a lombar ceder em direção ao chão.","Subir demais o quadril em formato de pirâmide."]'::jsonb,
   null
+),
+(
+  'standing-calf-raise',
+  'Panturrilha em Pé na Máquina',
+  array['panturrilha em pe', 'panturrilha maquina', 'gemeos em pe', 'calf raise'],
+  'strength', 'Máquina de panturrilha em pé ou degrau',
+  array['Gastrocnêmio'], array['Sóleo'],
+  '["Apoie os ombros nas almofadas e a ponta dos pés na plataforma.","Desça lentamente os calcanhares até sentir alongamento total na panturrilha.","Suba ficando na ponta dos pés e segure 1 segundo no topo.","Controle a descida sem quicar no final da amplitude."]'::jsonb,
+  '["Fazer repetições curtas e rápidas usando efeito mola do tendão.","Flexionar os joelhos durante a subida."]'::jsonb,
+  null
+),
+(
+  'barbell-hip-thrust',
+  'Elevação Pélvica com Barra',
+  array['elevacao pelvica', 'hip thrust', 'gluteo barra', 'elevação pélvica barra'],
+  'strength', 'Barra, almofada protetora e banco',
+  array['Glúteo máximo'], array['Posteriores de coxa', 'Core'],
+  '["Apoie a parte inferior das escápulas no banco e posicione a barra sobre o quadril.","Mantenha os pés firmes no chão para que os joelhos formem ~90° no topo.","Empurre o quadril para cima contraindo fortemente os glúteos.","Segure 1 segundo no topo mantendo o queixo levemente recolhido e desça sob controle."]'::jsonb,
+  '["Hiperextender a lombar em vez de finalizar a extensão pelo quadril.","Deixar os pés muito próximos ou muito afastados, mudando o foco dos glúteos."]'::jsonb,
+  null
+),
+(
+  'hammer-curl',
+  'Rosca Martelo com Halteres',
+  array['rosca martelo', 'martelo halteres', 'hammer curl', 'biceps martelo'],
+  'strength', 'Par de halteres',
+  array['Braquial', 'Braquiorradial'], array['Bíceps braquial'],
+  '["Segure um halter em cada mão com pegada neutra (palmas voltadas uma para a outra).","Mantenha os cotovelos estabilizados ao lado do tronco.","Flexione os cotovelos trazendo os halteres em direção aos ombros.","Desça lentamente mantendo a postura ereta."]'::jsonb,
+  '["Girar os punhos para cima durante a execução.","Balançar o tronco para levantar cargas altas."]'::jsonb,
+  null
+),
+(
+  'skull-crusher',
+  'Tríceps Testa com Barra W',
+  array['triceps testa', 'testa barra w', 'skull crusher', 'triceps testa barra'],
+  'strength', 'Barra W (ou halteres) e banco reto',
+  array['Tríceps braquial (cabeça longa)'], array['Antebraços'],
+  '["Deite no banco segurando a barra W acima do peito com braços estendidos.","Incline levemente os braços para trás para manter tensão contínua no tríceps.","Flexione apenas os cotovelos descendo a barra até próximo da testa ou topo da cabeça.","Estenda os cotovelos retornando à posição inicial com controle."]'::jsonb,
+  '["Abrir excessivamente os cotovelos para fora.","Movimentar os ombros para frente e para trás durante a série."]'::jsonb,
+  null
+),
+(
+  'incline-dumbbell-fly',
+  'Crucifixo Inclinado com Halteres',
+  array['crucifixo inclinado', 'crucifixo halter inclinado', 'incline fly'],
+  'strength', 'Halteres e banco inclinado (30°)',
+  array['Peitoral superior'], array['Deltoide anterior'],
+  '["Ajuste o banco em cerca de 30° e mantenha os halteres unidos acima do peito.","Com leve flexão fixa nos cotovelos, abra os braços lateralmente em arco amplo.","Desça até sentir alongamento confortável do peitoral sem forçar o ombro.","Feche os braços imaginando abraçar uma árvore grande."]'::jsonb,
+  '["Descer demais abaixo da linha dos ombros com carga excessiva.","Flexionar demais os cotovelos transformando o exercício em supino."]'::jsonb,
+  null
+),
+(
+  'assisted-pull-up',
+  'Barra Fixa ou Graviton',
+  array['barra fixa', 'graviton', 'pull up', 'barra fixa assistida'],
+  'strength', 'Barra fixa ou máquina Graviton',
+  array['Latíssimo do dorso'], array['Bíceps', 'Romboides', 'Core'],
+  '["Segure a barra com pegada pronada um pouco além da largura dos ombros.","Inicie puxando as escápulas para baixo e mantendo o abdômen firme.","Suba levando o peito em direção à barra até o queixo ultrapassá-la.","Desça de forma lenta e controlada até estender completamente os braços."]'::jsonb,
+  '["Usar balanço de pernas (kipping) quando o objetivo é hipertrofia.","Encurtar o movimento sem estender os braços embaixo."]'::jsonb,
+  null
+),
+(
+  'dumbbell-lunge',
+  'Afundo com Halteres',
+  array['afundo', 'afundo halteres', 'passada', 'lunge', 'bulgaro'],
+  'strength', 'Par de halteres',
+  array['Quadríceps', 'Glúteos'], array['Posteriores de coxa', 'Core'],
+  '["Em pé com um halter em cada mão, dê um passo largo para frente.","Desça o quadril verticalmente até ambos os joelhos ficarem próximos de 90°.","Mantenha o joelho da frente alinhado à ponta do pé e o tronco firme.","Empurre o chão com o calcanhar da perna da frente para retornar."]'::jsonb,
+  '["Dar um passo curto demais sobrecarregando o joelho da frente.","Inclinar excessivamente o tronco para frente perdendo equilíbrio."]'::jsonb,
+  null
+),
+(
+  'abdominal-crunch',
+  'Abdominal Supra no Solo',
+  array['abdominal supra', 'abdominal solo', 'crunch', 'abdominal'],
+  'core', 'Colchonete (peso corporal)',
+  array['Reto abdominal'], array['Oblíquos'],
+  '["Deite de costas com joelhos flexionados e pés apoiados no chão.","Apoie as pontas dos dedos levemente atrás da cabeça ou cruze os braços no peito.","Flexione a coluna elevando apenas os ombros e escápulas do chão enquanto solta o ar.","Desça devagar mantendo tensão no abdômen sem relaxar totalmente a cabeça."]'::jsonb,
+  '["Puxar o pescoço com as mãos durante a subida.","Subir o tronco inteiro com impulso (sobrecarregando flexores do quadril)."]'::jsonb,
+  null
 )
 on conflict (slug) do update set
   name_pt = excluded.name_pt,

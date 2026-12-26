@@ -5,6 +5,7 @@ import com.rotinafitness.app.data.local.AuthSessionStorage
 import com.rotinafitness.app.data.local.ExerciseEntity
 import com.rotinafitness.app.data.local.MedicationEntity
 import com.rotinafitness.app.data.local.MedicationLogEntity
+import com.rotinafitness.app.data.local.PendingDeletionEntity
 import com.rotinafitness.app.data.local.RoutineEntity
 import com.rotinafitness.app.data.local.RoutineLogEntity
 import com.rotinafitness.app.data.local.UserPreferences
@@ -17,11 +18,13 @@ import com.rotinafitness.app.data.local.WorkoutSetLogEntity
 import com.rotinafitness.app.data.remote.SupabaseRestClient
 import com.rotinafitness.app.data.remote.SyncMappers
 import com.rotinafitness.app.data.remote.SyncMappers.toRemoteJson
+import com.rotinafitness.app.domain.calculator.FitnessCalculators
 import com.rotinafitness.app.domain.importer.ExerciseFuzzyMatcher
 import com.rotinafitness.app.domain.importer.WhatsAppWorkoutParser
 import com.rotinafitness.app.domain.model.ActiveWorkoutPlanState
 import com.rotinafitness.app.domain.model.AuthSession
 import com.rotinafitness.app.domain.model.AuthSignUpResult
+import com.rotinafitness.app.domain.model.DailyWaterSummary
 import com.rotinafitness.app.domain.model.ExerciseCatalogSeed
 import com.rotinafitness.app.domain.model.ExerciseGuide
 import com.rotinafitness.app.domain.model.MedicationTodayItem
@@ -43,6 +46,8 @@ import kotlinx.serialization.json.Json
 import java.time.Instant
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.util.Locale
 import java.util.UUID
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -53,7 +58,8 @@ class FitnessRepository(
     private val supabase: SupabaseRestClient,
     private val alarmScheduler: ExactMedicationAlarmScheduler,
     private val scheduleWaterReminders: (Boolean) -> Unit,
-    private val enqueueBackgroundSync: () -> Unit = {}
+    private val enqueueBackgroundSync: () -> Unit = {},
+    private val onWaterChanged: () -> Unit = {}
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -80,15 +86,22 @@ class FitnessRepository(
             ) { days, workoutExercises, catalog, todayLogs, allLogs ->
                 val guideMap = catalog.associate { it.slug to it.toDomain() }
                 val logsTodayByEx = todayLogs.groupBy { it.workoutExerciseId }
-                val lastWeightByEx = allLogs
-                    .groupBy { it.workoutExerciseId }
-                    .mapValues { entry -> entry.value.firstOrNull()?.weightKg }
+                val allLogsByEx = allLogs.groupBy { it.workoutExerciseId }
 
                 val mappedDays = days.map { day ->
                     val dayExs = workoutExercises
                         .filter { it.dayId == day.id }
                         .sortedBy { it.sortOrder }
                         .map { ex ->
+                            val exLogs = allLogsByEx[ex.id].orEmpty()
+                            val bestWeight = exLogs.maxOfOrNull { it.weightKg }?.takeIf { it > 0.0 }
+                            val bestOneRm = exLogs.maxOfOrNull {
+                                FitnessCalculators.estimateOneRepMaxKg(it.weightKg, it.repsCompleted)
+                            }?.takeIf { it > 0.0 }
+                            val recentSummaries = exLogs.take(3).map { log ->
+                                val w = if (log.weightKg % 1.0 == 0.0) log.weightKg.toInt().toString() else log.weightKg.toString()
+                                "${log.dateKey.takeLast(5)} • ${w} kg × ${log.repsCompleted}"
+                            }
                             WorkoutExerciseDetail(
                                 id = ex.id,
                                 dayId = ex.dayId,
@@ -101,7 +114,10 @@ class FitnessRepository(
                                 trainerNotes = ex.trainerNotes,
                                 sortOrder = ex.sortOrder,
                                 completedSetsToday = logsTodayByEx[ex.id]?.size ?: 0,
-                                lastWeightKg = lastWeightByEx[ex.id]
+                                lastWeightKg = exLogs.firstOrNull()?.weightKg,
+                                bestWeightKg = bestWeight,
+                                estimatedOneRmKg = bestOneRm,
+                                recentSetsSummary = recentSummaries
                             )
                         }
                     WorkoutDayWithExercises(
@@ -148,17 +164,26 @@ class FitnessRepository(
 
     val routinesToday: Flow<List<RoutineTodayItem>> = combine(
         dao.observeActiveRoutines(),
-        dao.observeRoutineLogsForDate(todayKey())
-    ) { routines, logs ->
-        val completedIds = logs.filter { it.completed }.map { it.routineId }.toSet()
+        dao.observeRoutineLogsForDate(todayKey()),
+        dao.observeAllCompletedRoutineLogs()
+    ) { routines, todayLogs, allCompletedLogs ->
+        val completedIds = todayLogs.filter { it.completed }.map { it.routineId }.toSet()
+        val datesByRoutine = allCompletedLogs.groupBy { it.routineId }
+            .mapValues { entry -> entry.value.map { it.dateKey }.toSet() }
+        val today = LocalDate.now()
         routines.map { routine ->
+            val streak = FitnessCalculators.calculateStreakDays(
+                completedDateKeys = datesByRoutine[routine.id].orEmpty(),
+                today = today
+            )
             RoutineTodayItem(
                 id = routine.id,
                 title = routine.title,
                 description = routine.description,
                 frequencyDays = routine.frequencyDaysCsv.parseCsvInts(),
                 reminderTime = routine.reminderTime,
-                completedToday = completedIds.contains(routine.id)
+                completedToday = completedIds.contains(routine.id),
+                streakDays = streak
             )
         }
     }
@@ -176,9 +201,43 @@ class FitnessRepository(
 
     val totalWaterTodayMl: Flow<Int> = waterLogsToday.map { logs -> logs.sumOf { it.amountMl } }
 
+    val weeklyWaterSummary: Flow<List<DailyWaterSummary>> = combine(
+        dao.observeWaterLogsSince(LocalDate.now().minusDays(6).format(DateTimeFormatter.ISO_LOCAL_DATE)),
+        prefs.preferences
+    ) { logs, userPrefs ->
+        val totalsByDay = logs.groupBy { it.dateKey }.mapValues { entry -> entry.value.sumOf { it.amountMl } }
+        val ptLocale = Locale("pt", "BR")
+        (6 downTo 0).map { offset ->
+            val date = LocalDate.now().minusDays(offset.toLong())
+            val key = date.format(DateTimeFormatter.ISO_LOCAL_DATE)
+            val label = date.dayOfWeek.getDisplayName(TextStyle.SHORT, ptLocale)
+                .replace(".", "")
+                .take(3)
+                .replaceFirstChar { it.uppercase() }
+            DailyWaterSummary(
+                dateKey = key,
+                dayLabel = label,
+                totalMl = totalsByDay[key] ?: 0,
+                goalMl = userPrefs.dailyWaterGoalMl
+            )
+        }
+    }
+
+    val waterStreakDays: Flow<Int> = combine(
+        dao.observeWaterLogsSince(LocalDate.now().minusDays(90).format(DateTimeFormatter.ISO_LOCAL_DATE)),
+        prefs.preferences
+    ) { logs, userPrefs ->
+        val metDays = logs.groupBy { it.dateKey }
+            .filter { entry -> entry.value.sumOf { it.amountMl } >= userPrefs.dailyWaterGoalMl }
+            .keys
+        FitnessCalculators.calculateStreakDays(metDays)
+    }
+
     suspend fun ensureSeeded() {
-        if (dao.countExercises() == 0) {
-            dao.upsertExercises(ExerciseCatalogSeed.exercises.map { it.toEntity() })
+        val existingSlugs = dao.getAllExercises().map { it.slug }.toSet()
+        val missingExercises = ExerciseCatalogSeed.exercises.filterNot { existingSlugs.contains(it.slug) }
+        if (missingExercises.isNotEmpty()) {
+            dao.upsertExercises(missingExercises.map { it.toEntity() })
         }
 
         if (dao.countWorkoutPlans() == 0) {
@@ -325,15 +384,28 @@ class FitnessRepository(
                 pendingSync = true
             )
         )
+        onWaterChanged()
         triggerSyncIfAuthenticated()
     }
 
     suspend fun removeWaterLog(id: String) {
+        val now = System.currentTimeMillis()
+        dao.enqueuePendingDeletion(
+            PendingDeletionEntity(
+                id = "water_logs:$id",
+                tableName = "water_logs",
+                recordId = id,
+                deletedAt = now
+            )
+        )
         dao.deleteWaterLog(id)
+        onWaterChanged()
+        triggerSyncIfAuthenticated()
     }
 
     suspend fun updateWaterGoal(goalMl: Int) {
         prefs.setDailyWaterGoalMl(goalMl)
+        onWaterChanged()
     }
 
     suspend fun updateWaterReminders(enabled: Boolean) {
@@ -371,6 +443,17 @@ class FitnessRepository(
         val now = System.currentTimeMillis()
         val today = todayKey()
         if (currentlyTaken) {
+            val existingLogs = dao.getMedicationLogsForMedOnDate(medicationId, today)
+            existingLogs.forEach { log ->
+                dao.enqueuePendingDeletion(
+                    PendingDeletionEntity(
+                        id = "medication_logs:${log.id}",
+                        tableName = "medication_logs",
+                        recordId = log.id,
+                        deletedAt = now
+                    )
+                )
+            }
             dao.deleteMedicationLogsForDate(medicationId, today)
             dao.addMedicationStock(medicationId, 1, now)
         } else {
@@ -392,6 +475,11 @@ class FitnessRepository(
 
     suspend fun refillMedicationStock(medicationId: String, units: Int = 30) {
         dao.addMedicationStock(medicationId, units, System.currentTimeMillis())
+        triggerSyncIfAuthenticated()
+    }
+
+    suspend fun archiveMedication(medicationId: String) {
+        dao.deactivateMedication(medicationId, System.currentTimeMillis())
         triggerSyncIfAuthenticated()
     }
 
@@ -435,6 +523,51 @@ class FitnessRepository(
         triggerSyncIfAuthenticated()
     }
 
+    suspend fun archiveRoutine(routineId: String) {
+        dao.deactivateRoutine(routineId, System.currentTimeMillis())
+        triggerSyncIfAuthenticated()
+    }
+
+    // ---------- CUSTOM EXERCISES & SHARE ----------
+    suspend fun addCustomExercise(
+        namePt: String,
+        equipment: String,
+        primaryMuscle: String,
+        instructions: List<String>
+    ): ExerciseGuide {
+        val cleanName = namePt.trim()
+        val baseSlug = ExerciseFuzzyMatcher.normalize(cleanName).replace(" ", "-").ifBlank { "exercicio" }
+        val slug = "$baseSlug-${UUID.randomUUID().toString().take(4)}"
+        val guide = ExerciseGuide(
+            slug = slug,
+            namePt = cleanName,
+            aliasesPt = listOf(ExerciseFuzzyMatcher.normalize(cleanName)),
+            category = "strength",
+            equipment = equipment.trim().ifBlank { "Equipamento livre" },
+            primaryMuscles = listOf(primaryMuscle.trim().ifBlank { "Corpo inteiro" }),
+            secondaryMuscles = emptyList(),
+            instructionsPt = instructions.map { it.trim() }.filter { it.isNotBlank() }
+                .ifEmpty { listOf("Execute o movimento com postura firme e amplitude controlada.") },
+            commonMistakesPt = emptyList()
+        )
+        dao.upsertExercises(listOf(guide.toEntity()))
+        return guide
+    }
+
+    suspend fun publishActiveWorkoutShareCode(plan: ActiveWorkoutPlanState): Result<String> = runCatching {
+        check(supabase.isConfigured) { "Supabase não configurado neste build." }
+        val session = getValidSession()
+            ?: error("Entre na sua conta Supabase (ícone no topo da tela Hoje) para gerar um código na nuvem.")
+        val payload = FitnessCalculators.toCanonicalPayload(plan)
+        val shareCode = FitnessCalculators.generateShareCode("PT")
+        supabase.publishSharedWorkoutTemplate(
+            shareCode = shareCode,
+            payload = payload,
+            userId = session.userId,
+            accessToken = session.accessToken
+        ).getOrThrow()
+    }
+
     // ---------- WORKOUT LOGS & IMPORT ----------
     suspend fun logWorkoutSet(
         workoutExerciseId: String,
@@ -457,6 +590,21 @@ class FitnessRepository(
             )
         )
         triggerSyncIfAuthenticated()
+    }
+
+    suspend fun undoLastWorkoutSet(workoutExerciseId: String): Boolean {
+        val latest = dao.getLatestSetLogForExerciseOnDate(workoutExerciseId, todayKey()) ?: return false
+        dao.enqueuePendingDeletion(
+            PendingDeletionEntity(
+                id = "workout_set_logs:${latest.id}",
+                tableName = "workout_set_logs",
+                recordId = latest.id,
+                deletedAt = System.currentTimeMillis()
+            )
+        )
+        dao.deleteSetLogById(latest.id)
+        triggerSyncIfAuthenticated()
+        return true
     }
 
     suspend fun parseWorkoutTextPreview(
@@ -576,7 +724,8 @@ class FitnessRepository(
             dao.getPendingMedicationLogs().size +
             dao.getPendingRoutines().size +
             dao.getPendingRoutineLogs().size +
-            dao.getPendingWaterLogs().size
+            dao.getPendingWaterLogs().size +
+            dao.getPendingDeletions().size
     }
 
     suspend fun getSyncStatus(customMessage: String? = null): SyncStatus {
@@ -722,6 +871,26 @@ class FitnessRepository(
                 .onFailure { syncErrors.add("water_logs: ${it.message}") }
         }
 
+        // 2.5. DELETE (Tombstones locais -> Supabase) antes do pull para evitar ressurreição
+        val pendingDeletedIds = mutableMapOf<String, MutableSet<String>>()
+        val pendingDeletions = dao.getPendingDeletions()
+        for (deletion in pendingDeletions) {
+            supabase.deleteRowFromTable(deletion.tableName, deletion.recordId, token)
+                .onSuccess {
+                    dao.deletePendingDeletion(deletion.id)
+                    pushedCount += 1
+                }
+                .onFailure {
+                    pendingDeletedIds.getOrPut(deletion.tableName) { mutableSetOf() }
+                        .add(SyncMappers.ensureUuid(deletion.recordId))
+                    syncErrors.add("delete ${deletion.tableName}: ${it.message}")
+                }
+        }
+
+        fun isPendingDeleted(tableName: String, rawId: String): Boolean {
+            return pendingDeletedIds[tableName]?.contains(SyncMappers.ensureUuid(rawId)) == true
+        }
+
         // 3. PULL (Supabase -> Room) por delta de updated_at em ordem topológica (LWW)
         val currentPrefs = prefs.getSnapshot()
         val sinceIso = if (currentPrefs.lastSyncUserId == userId) currentPrefs.lastSyncIso else null
@@ -781,6 +950,7 @@ class FitnessRepository(
             .onSuccess { rows ->
                 val toUpsert = rows.mapNotNull { SyncMappers.parseWorkoutSetLog(it) }.mapNotNull { (remote, iso) ->
                     trackCursor(iso)
+                    if (isPendingDeleted("workout_set_logs", remote.id)) return@mapNotNull null
                     val local = dao.getWorkoutSetLogById(remote.id)
                     if (SyncMappers.shouldApplyRemote(local?.pendingSync, local?.updatedAt, remote.updatedAt)) remote else null
                 }
@@ -810,6 +980,7 @@ class FitnessRepository(
             .onSuccess { rows ->
                 val toUpsert = rows.mapNotNull { SyncMappers.parseMedicationLog(it) }.mapNotNull { (remote, iso) ->
                     trackCursor(iso)
+                    if (isPendingDeleted("medication_logs", remote.id)) return@mapNotNull null
                     val local = dao.getMedicationLogById(remote.id)
                     if (SyncMappers.shouldApplyRemote(local?.pendingSync, local?.updatedAt, remote.updatedAt)) remote else null
                 }
@@ -852,11 +1023,13 @@ class FitnessRepository(
             .onSuccess { rows ->
                 val toUpsert = rows.mapNotNull { SyncMappers.parseWaterLog(it) }.mapNotNull { (remote, iso) ->
                     trackCursor(iso)
+                    if (isPendingDeleted("water_logs", remote.id)) return@mapNotNull null
                     val local = dao.getWaterLogById(remote.id)
                     if (SyncMappers.shouldApplyRemote(local?.pendingSync, local?.updatedAt, remote.updatedAt)) remote else null
                 }
                 if (toUpsert.isNotEmpty()) {
                     dao.upsertWaterLogs(toUpsert)
+                    onWaterChanged()
                     pulledCount += toUpsert.size
                 }
             }

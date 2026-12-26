@@ -310,6 +310,158 @@ object ExerciseCatalogSeed {
                 "Deixar a lombar ceder em direção ao chão.",
                 "Subir demais o quadril em formato de pirâmide."
             )
+        ),
+        ExerciseGuide(
+            slug = "standing-calf-raise",
+            namePt = "Panturrilha em Pé na Máquina",
+            aliasesPt = listOf("panturrilha em pe", "panturrilha maquina", "gemeos em pe", "calf raise"),
+            category = "strength",
+            equipment = "Máquina de panturrilha em pé ou degrau",
+            primaryMuscles = listOf("Gastrocnêmio"),
+            secondaryMuscles = listOf("Sóleo"),
+            instructionsPt = listOf(
+                "Apoie os ombros nas almofadas e a ponta dos pés na plataforma.",
+                "Desça lentamente os calcanhares até sentir alongamento total na panturrilha.",
+                "Suba ficando na ponta dos pés e segure 1 segundo no topo.",
+                "Controle a descida sem quicar no final da amplitude."
+            ),
+            commonMistakesPt = listOf(
+                "Fazer repetições curtas e rápidas usando efeito mola do tendão.",
+                "Flexionar os joelhos durante a subida."
+            )
+        ),
+        ExerciseGuide(
+            slug = "barbell-hip-thrust",
+            namePt = "Elevação Pélvica com Barra",
+            aliasesPt = listOf("elevacao pelvica", "hip thrust", "gluteo barra", "elevação pélvica barra"),
+            category = "strength",
+            equipment = "Barra, almofada protetora e banco",
+            primaryMuscles = listOf("Glúteo máximo"),
+            secondaryMuscles = listOf("Posteriores de coxa", "Core"),
+            instructionsPt = listOf(
+                "Apoie a parte inferior das escápulas no banco e posicione a barra sobre o quadril.",
+                "Mantenha os pés firmes no chão para que os joelhos formem ~90° no topo.",
+                "Empurre o quadril para cima contraindo fortemente os glúteos.",
+                "Segure 1 segundo no topo mantendo o queixo levemente recolhido e desça sob controle."
+            ),
+            commonMistakesPt = listOf(
+                "Hiperextender a lombar em vez de finalizar a extensão pelo quadril.",
+                "Deixar os pés muito próximos ou muito afastados, mudando o foco dos glúteos."
+            )
+        ),
+        ExerciseGuide(
+            slug = "hammer-curl",
+            namePt = "Rosca Martelo com Halteres",
+            aliasesPt = listOf("rosca martelo", "martelo halteres", "hammer curl", "biceps martelo"),
+            category = "strength",
+            equipment = "Par de halteres",
+            primaryMuscles = listOf("Braquial", "Braquiorradial"),
+            secondaryMuscles = listOf("Bíceps braquial"),
+            instructionsPt = listOf(
+                "Segure um halter em cada mão com pegada neutra (palmas voltadas uma para a outra).",
+                "Mantenha os cotovelos estabilizados ao lado do tronco.",
+                "Flexione os cotovelos trazendo os halteres em direção aos ombros.",
+                "Desça lentamente mantendo a postura ereta."
+            ),
+            commonMistakesPt = listOf(
+                "Girar os punhos para cima durante a execução.",
+                "Balançar o tronco para levantar cargas altas."
+            )
+        ),
+        ExerciseGuide(
+            slug = "skull-crusher",
+            namePt = "Tríceps Testa com Barra W",
+            aliasesPt = listOf("triceps testa", "testa barra w", "skull crusher", "triceps testa barra"),
+            category = "strength",
+            equipment = "Barra W (ou halteres) e banco reto",
+            primaryMuscles = listOf("Tríceps braquial (cabeça longa)"),
+            secondaryMuscles = listOf("Antebraços"),
+            instructionsPt = listOf(
+                "Deite no banco segurando a barra W acima do peito com braços estendidos.",
+                "Incline levemente os braços para trás para manter tensão contínua no tríceps.",
+                "Flexione apenas os cotovelos descendo a barra até próximo da testa ou topo da cabeça.",
+                "Estenda os cotovelos retornando à posição inicial com controle."
+            ),
+            commonMistakesPt = listOf(
+                "Abrir excessivamente os cotovelos para fora.",
+                "Movimentar os ombros para frente e para trás durante a série."
+            )
+        ),
+        ExerciseGuide(
+            slug = "incline-dumbbell-fly",
+            namePt = "Crucifixo Inclinado com Halteres",
+            aliasesPt = listOf("crucifixo inclinado", "crucifixo halter inclinado", "incline fly"),
+            category = "strength",
+            equipment = "Halteres e banco inclinado (30°)",
+            primaryMuscles = listOf("Peitoral superior"),
+            secondaryMuscles = listOf("Deltoide anterior"),
+            instructionsPt = listOf(
+                "Ajuste o banco em cerca de 30° e mantenha os halteres unidos acima do peito.",
+                "Com leve flexão fixa nos cotovelos, abra os braços lateralmente em arco amplo.",
+                "Desça até sentir alongamento confortável do peitoral sem forçar o ombro.",
+                "Feche os braços imaginando abraçar uma árvore grande."
+            ),
+            commonMistakesPt = listOf(
+                "Descer demais abaixo da linha dos ombros com carga excessiva.",
+                "Flexionar demais os cotovelos transformando o exercício em supino."
+            )
+        ),
+        ExerciseGuide(
+            slug = "assisted-pull-up",
+            namePt = "Barra Fixa ou Graviton",
+            aliasesPt = listOf("barra fixa", "graviton", "pull up", "barra fixa assistida"),
+            category = "strength",
+            equipment = "Barra fixa ou máquina Graviton",
+            primaryMuscles = listOf("Latíssimo do dorso"),
+            secondaryMuscles = listOf("Bíceps", "Romboides", "Core"),
+            instructionsPt = listOf(
+                "Segure a barra com pegada pronada um pouco além da largura dos ombros.",
+                "Inicie puxando as escápulas para baixo e mantendo o abdômen firme.",
+                "Suba levando o peito em direção à barra até o queixo ultrapassá-la.",
+                "Desça de forma lenta e controlada até estender completamente os braços."
+            ),
+            commonMistakesPt = listOf(
+                "Usar balanço de pernas (kipping) quando o objetivo é hipertrofia.",
+                "Encurtar o movimento sem estender os braços embaixo."
+            )
+        ),
+        ExerciseGuide(
+            slug = "dumbbell-lunge",
+            namePt = "Afundo com Halteres",
+            aliasesPt = listOf("afundo", "afundo halteres", "passada", "lunge", "bulgaro"),
+            category = "strength",
+            equipment = "Par de halteres",
+            primaryMuscles = listOf("Quadríceps", "Glúteos"),
+            secondaryMuscles = listOf("Posteriores de coxa", "Core"),
+            instructionsPt = listOf(
+                "Em pé com um halter em cada mão, dê um passo largo para frente.",
+                "Desça o quadril verticalmente até ambos os joelhos ficarem próximos de 90°.",
+                "Mantenha o joelho da frente alinhado à ponta do pé e o tronco firme.",
+                "Empurre o chão com o calcanhar da perna da frente para retornar."
+            ),
+            commonMistakesPt = listOf(
+                "Dar um passo curto demais sobrecarregando o joelho da frente.",
+                "Inclinar excessivamente o tronco para frente perdendo equilíbrio."
+            )
+        ),
+        ExerciseGuide(
+            slug = "abdominal-crunch",
+            namePt = "Abdominal Supra no Solo",
+            aliasesPt = listOf("abdominal supra", "abdominal solo", "crunch", "abdominal"),
+            category = "core",
+            equipment = "Colchonete (peso corporal)",
+            primaryMuscles = listOf("Reto abdominal"),
+            secondaryMuscles = listOf("Oblíquos"),
+            instructionsPt = listOf(
+                "Deite de costas com joelhos flexionados e pés apoiados no chão.",
+                "Apoie as pontas dos dedos levemente atrás da cabeça ou cruze os braços no peito.",
+                "Flexione a coluna elevando apenas os ombros e escápulas do chão enquanto solta o ar.",
+                "Desça devagar mantendo tensão no abdômen sem relaxar totalmente a cabeça."
+            ),
+            commonMistakesPt = listOf(
+                "Puxar o pescoço com as mãos durante a subida.",
+                "Subir o tronco inteiro com impulso (sobrecarregando flexores do quadril)."
+            )
         )
     )
 

@@ -28,7 +28,17 @@ Este arquivo orienta automaticamente qualquer nova sessão aberta no projeto **R
 ## Tarefa 4 (Concluída — Qualidade & CI/CD)
 - [x] Workflow GitHub Actions criado em `.github/workflows/android-ci.yml` executando `./gradlew testDebugUnitTest assembleDebug` em `push` e `pull_request` para `main`, com upload do relatório de testes e APK debug.
 
+## Fase 5 (Concluída — Evolução de Produto, Tombstones e Widget)
+- [x] **Exclusão Sincronizada (Room v2 `MIGRATION_1_2` + `pending_deletions`)**: exclusões de `water_logs`, `medication_logs` desmarcados e `workout_set_logs` desfeitos são enfileiradas para `DELETE` no Supabase antes do `pull`, evitando ressurreição de dados.
+- [x] **Ciclo Personal ↔ Aluno completo**: seletor de arquivos `.txt`/`.json` (`OpenDocument`) na importação, folha **Compartilhar Ficha** (texto formatado para WhatsApp, cópia de JSON canônico e publicação de código curto `PT-XXXX` em `shared_workout_templates` no Supabase) e ação **Desfazer última série**.
+- [x] **Catálogo explorável (24 exercícios PT-BR) + PR / 1RM (Epley)**: busca por nome/músculo, filtro por categoria, criação de exercícios personalizados e histórico de PR/1RM/últimas séries por exercício.
+- [x] **Sequências reais (Streaks) & Resumo semanal de água**: cálculo de dias consecutivos nos hábitos e na meta de hidratação + barras dos últimos 7 dias na tela de Água.
+- [x] **Arquivamento de remédios/hábitos** sincronizado via `is_active = false`.
+- [x] **Widget nativo de tela inicial (`HydrationWidgetProvider`)**: exibe `Água Hoje` e registra `+250 ml` em 1 toque.
+- [x] **Testes unitários (`FitnessCalculatorsTest`)** cobrindo streaks, 1RM Epley, round-trip WhatsApp export → parse e unicidade dos 24 exercícios.
+
 ## Próximas Evoluções Sugeridas (Backlog)
 - Configurar Redirect URL `rotinafitness://auth/callback` no painel Authentication > URL Configuration do Supabase para habilitar o retorno direto de Magic Links em dispositivos reais.
-- Adicionar testes instrumentados (`androidTest`) para fluxos Compose e migrações Room.
-- Adicionar suporte a exclusão sincronizada (tombstones / `deleted_at`) para `water_logs` e `medication_logs` desmarcados.
+- Re-executar `supabase/seed.sql` no projeto Supabase (`hqysrfrzughzxrnpvfms`) via MCP/SQL Editor para sincronizar os 8 novos exercícios (passando de 16 para 24 na nuvem).
+- Adicionar testes instrumentados (`androidTest`) para fluxos Compose e migrações Room (`MIGRATION_1_2`).
+- Adicionar mídias/ilustrações licenciadas (CC0/próprias) para os exercícios no Supabase Storage.
