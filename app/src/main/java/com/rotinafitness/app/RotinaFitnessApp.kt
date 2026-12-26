@@ -20,6 +20,7 @@ class RotinaFitnessApp : Application() {
         container.schedulePeriodicSync()
         appScope.launch {
             container.repository.ensureSeeded()
+            container.schedulePeriodicSync()
         }
     }
 }

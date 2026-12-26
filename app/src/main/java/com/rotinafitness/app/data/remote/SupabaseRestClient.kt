@@ -109,10 +109,24 @@ private data class SupabaseErrorPayload(
 )
 
 class SupabaseRestClient(
-    private val baseUrl: String = BuildConfig.SUPABASE_URL.trimEnd('/'),
-    private val anonKey: String = BuildConfig.SUPABASE_ANON_KEY.trim(),
+    baseUrl: String = BuildConfig.SUPABASE_URL.trimEnd('/'),
+    anonKey: String = BuildConfig.SUPABASE_ANON_KEY.trim(),
     httpClient: HttpClient? = null
 ) {
+    @Volatile
+    private var baseUrl: String = baseUrl.trim().trimEnd('/')
+
+    @Volatile
+    private var anonKey: String = anonKey.trim()
+
+    val currentBaseUrl: String
+        get() = baseUrl
+
+    fun updateCredentials(url: String, key: String) {
+        baseUrl = url.trim().trimEnd('/')
+        anonKey = key.trim()
+    }
+
     private val jsonConfig = Json {
         ignoreUnknownKeys = true
         isLenient = true

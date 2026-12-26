@@ -3,8 +3,10 @@ package com.rotinafitness.app
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import androidx.core.content.IntentCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -43,7 +45,12 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: MainViewModel by viewModels {
         val app = application as RotinaFitnessApp
-        MainViewModel.Factory(app.container.repository)
+        MainViewModel.Factory(
+            repository = app.container.repository,
+            onRestTimerFinished = { exerciseName ->
+                app.container.restTimerNotifier.notifyRestFinished(exerciseName)
+            }
+        )
     }
 
     private val notificationPermissionLauncher =
@@ -116,6 +123,26 @@ class MainActivity : ComponentActivity() {
                 val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
                 if (!sharedText.isNullOrBlank()) {
                     viewModel.handleIncomingSharedText(sharedText)
+                } else {
+                    val streamUri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+                    if (streamUri != null) {
+                        val fileContent = runCatching {
+                            contentResolver.openInputStream(streamUri)?.use { stream ->
+                                val maxBytes = 256 * 1024
+                                val buffer = ByteArray(maxBytes)
+                                var totalRead = 0
+                                while (totalRead < maxBytes) {
+                                    val count = stream.read(buffer, totalRead, maxBytes - totalRead)
+                                    if (count <= 0) break
+                                    totalRead += count
+                                }
+                                String(buffer, 0, totalRead, Charsets.UTF_8)
+                            }
+                        }.getOrNull()
+                        if (!fileContent.isNullOrBlank()) {
+                            viewModel.handleIncomingSharedText(fileContent)
+                        }
+                    }
                 }
             }
             Intent.ACTION_VIEW -> {

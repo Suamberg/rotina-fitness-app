@@ -28,13 +28,60 @@ class ExactMedicationAlarmScheduler(private val context: Context) {
         scheduleAt(med, triggerAt)
     }
 
-    fun scheduleAt(med: MedicationEntity, triggerAtMillis: Long) {
+    fun canScheduleExact(): Boolean {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
+    }
+
+    fun cancel(medicationId: String) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val intent = Intent(context, MedicationAlarmReceiver::class.java)
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            medicationId.hashCode(),
+            intent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        )
+        if (pendingIntent != null) {
+            alarmManager.cancel(pendingIntent)
+            pendingIntent.cancel()
+        }
+    }
+
+    fun scheduleTestAlarmInFiveSeconds() {
+        val now = Calendar.getInstance()
+        val timeLabel = String.format(
+            java.util.Locale.getDefault(),
+            "%02d:%02d",
+            now.get(Calendar.HOUR_OF_DAY),
+            now.get(Calendar.MINUTE)
+        )
+        val med = MedicationEntity(
+            id = "test_alarm_preview",
+            name = "Teste de Alarme",
+            dosage = "Notificação exata validada no celular!",
+            instructions = "",
+            scheduleTime = timeLabel,
+            stockCount = 0,
+            lowStockThreshold = 0,
+            isActive = false,
+            updatedAt = System.currentTimeMillis()
+        )
+        scheduleAt(
+            med = med,
+            triggerAtMillis = System.currentTimeMillis() + 5_000L,
+            isTest = true
+        )
+    }
+
+    fun scheduleAt(med: MedicationEntity, triggerAtMillis: Long, isTest: Boolean = false) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val intent = Intent(context, MedicationAlarmReceiver::class.java).apply {
             putExtra(EXTRA_MED_ID, med.id)
             putExtra(EXTRA_MED_NAME, med.name)
             putExtra(EXTRA_MED_DOSAGE, med.dosage)
             putExtra(EXTRA_MED_TIME, med.scheduleTime)
+            putExtra(EXTRA_IS_TEST, isTest)
         }
 
         val pendingIntent = PendingIntent.getBroadcast(
@@ -57,5 +104,6 @@ class ExactMedicationAlarmScheduler(private val context: Context) {
         const val EXTRA_MED_NAME = "extra_med_name"
         const val EXTRA_MED_DOSAGE = "extra_med_dosage"
         const val EXTRA_MED_TIME = "extra_med_time"
+        const val EXTRA_IS_TEST = "extra_is_test"
     }
 }

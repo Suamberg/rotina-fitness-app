@@ -37,6 +37,15 @@ Este arquivo orienta automaticamente qualquer nova sessão aberta no projeto **R
 - [x] **Widget nativo de tela inicial (`HydrationWidgetProvider`)**: exibe `Água Hoje` e registra `+250 ml` em 1 toque.
 - [x] **Testes unitários (`FitnessCalculatorsTest`)** cobrindo streaks, 1RM Epley, round-trip WhatsApp export → parse e unicidade dos 24 exercícios.
 
+## Fase 6 (Concluída — Hardening para Celular Físico & Release `v1.1.0`)
+- [x] **Manifesto & Receivers para Android 12–15**: `HydrationWidgetProvider` e `BootCompletedReceiver` exportados (`android:exported="true"`); reagendamento automático de alarmes e sync também em `MY_PACKAGE_REPLACED` ao atualizar o APK.
+- [x] **Compartilhamento de arquivos `.txt`/`.json` via WhatsApp**: `MainActivity` lê `Intent.EXTRA_STREAM` (até 256 KB UTF-8) quando `EXTRA_TEXT` estiver vazio.
+- [x] **Alarmes Exatos & Teste Rápido**: verificação de `canScheduleExactAlarms()` com aviso/atalho para configurações do Android 12+, cancelamento real do alarme ao arquivar remédio, reagendamento condicionado a `isActive`, `PendingIntent` abrindo o app e botão **Testar Alarme (5s)** em `MedicationScreen`.
+- [x] **Vibração & Notificação no Fim do Descanso (`RestTimerNotifier`)**: alerta duplo de vibração + notificação de alta prioridade no canal `REST_TIMER` quando o cronômetro zera.
+- [x] **Configuração Dinâmica do Supabase no Celular**: fallback público de `SUPABASE_URL` (`https://hqysrfrzughzxrnpvfms.supabase.co`), `SupabaseRuntimeConfig` cifrado via AES-256-GCM no `AndroidKeyStore`, e formulário em `AuthDialog` para inserir a `Publishable / Anon Key` sem recompilar o APK.
+- [x] **Qualidade & Zero Warnings**: `Icons.AutoMirrored.Filled.Logout` no `AuthDialog`, novos testes unitários em `RuntimeConfigAndMigrationTest` e bump para `v1.1.0` (`versionCode = 2`).
+- [x] **Distribuição Direta no Celular**: GitHub Release `v1.1.0` com `RotinaFitness-v1.1.0.apk` pronto para download direto e instalação.
+
 ## Próximas Evoluções Sugeridas (Backlog)
 - Configurar Redirect URL `rotinafitness://auth/callback` no painel Authentication > URL Configuration do Supabase para habilitar o retorno direto de Magic Links em dispositivos reais.
 - Re-executar `supabase/seed.sql` no projeto Supabase (`hqysrfrzughzxrnpvfms`) via MCP/SQL Editor para sincronizar os 8 novos exercícios (passando de 16 para 24 na nuvem).

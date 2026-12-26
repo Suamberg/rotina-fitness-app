@@ -24,11 +24,20 @@ import javax.crypto.spec.GCMParameterSpec
 
 private val Context.authSessionDataStore: DataStore<Preferences> by preferencesDataStore(name = "auth_session_secure")
 
+@kotlinx.serialization.Serializable
+data class SupabaseRuntimeConfig(
+    val url: String,
+    val anonKey: String
+)
+
 interface AuthSessionStorage {
     val session: Flow<AuthSession?>
     suspend fun getSession(): AuthSession?
     suspend fun saveSession(session: AuthSession)
     suspend fun clearSession()
+    suspend fun getSupabaseConfig(): SupabaseRuntimeConfig? = null
+    suspend fun saveSupabaseConfig(config: SupabaseRuntimeConfig) {}
+    suspend fun clearSupabaseConfig() {}
 }
 
 class SecureAuthSessionStore(private val context: Context) : AuthSessionStorage {
@@ -37,6 +46,7 @@ class SecureAuthSessionStore(private val context: Context) : AuthSessionStorage 
 
     private object Keys {
         val ENCRYPTED_SESSION = stringPreferencesKey("encrypted_session_v1")
+        val ENCRYPTED_SUPABASE_CONFIG = stringPreferencesKey("encrypted_supabase_cfg_v1")
     }
 
     override val session: Flow<AuthSession?> = context.authSessionDataStore.data.map { prefs ->
@@ -60,6 +70,28 @@ class SecureAuthSessionStore(private val context: Context) : AuthSessionStorage 
     override suspend fun clearSession() {
         context.authSessionDataStore.edit { prefs ->
             prefs.remove(Keys.ENCRYPTED_SESSION)
+        }
+    }
+
+    override suspend fun getSupabaseConfig(): SupabaseRuntimeConfig? {
+        val encoded = context.authSessionDataStore.data.first()[Keys.ENCRYPTED_SUPABASE_CONFIG] ?: return null
+        return runCatching {
+            val decrypted = decrypt(encoded)
+            json.decodeFromString<SupabaseRuntimeConfig>(decrypted)
+        }.getOrNull()
+    }
+
+    override suspend fun saveSupabaseConfig(config: SupabaseRuntimeConfig) {
+        val plain = json.encodeToString(config)
+        val encrypted = encrypt(plain)
+        context.authSessionDataStore.edit { prefs ->
+            prefs[Keys.ENCRYPTED_SUPABASE_CONFIG] = encrypted
+        }
+    }
+
+    override suspend fun clearSupabaseConfig() {
+        context.authSessionDataStore.edit { prefs ->
+            prefs.remove(Keys.ENCRYPTED_SUPABASE_CONFIG)
         }
     }
 

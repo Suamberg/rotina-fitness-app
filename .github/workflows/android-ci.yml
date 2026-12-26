@@ -35,6 +35,9 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: Run unit tests and assemble debug APK
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL || vars.SUPABASE_URL || 'https://hqysrfrzughzxrnpvfms.supabase.co' }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY || vars.SUPABASE_ANON_KEY || '' }}
         run: ./gradlew testDebugUnitTest assembleDebug --stacktrace
 
       - name: Upload unit test report

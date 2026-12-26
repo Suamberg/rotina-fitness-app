@@ -79,7 +79,8 @@ data class RestTimerState(
 )
 
 class MainViewModel(
-    private val repository: FitnessRepository
+    private val repository: FitnessRepository,
+    private val onRestTimerFinished: (String) -> Unit = {}
 ) : ViewModel() {
 
     private val shareJson = Json {
@@ -144,7 +145,10 @@ class MainViewModel(
     private var timerJob: Job? = null
 
     init {
-        refreshSyncStatus()
+        viewModelScope.launch {
+            repository.loadRuntimeSupabaseConfig()
+            _syncStatus.value = repository.getSyncStatus()
+        }
         viewModelScope.launch {
             repository.authSession.collect {
                 _syncStatus.value = repository.getSyncStatus()
@@ -279,6 +283,33 @@ class MainViewModel(
         }
     }
 
+    fun currentSupabaseUrl(): String = repository.supabaseBaseUrl
+
+    fun saveSupabaseRuntimeConfig(url: String, anonKey: String) {
+        viewModelScope.launch {
+            _authDialogState.update { it.copy(isLoading = true, errorMessage = null, infoMessage = null) }
+            repository.configureSupabaseRuntime(url, anonKey)
+                .onSuccess {
+                    _syncStatus.value = repository.getSyncStatus()
+                    _authDialogState.update {
+                        it.copy(
+                            isLoading = false,
+                            infoMessage = "Supabase conectado! Agora você pode entrar ou criar sua conta."
+                        )
+                    }
+                    _snackbarMessage.value = "Servidor Supabase conectado com sucesso!"
+                }
+                .onFailure { err ->
+                    _authDialogState.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = err.message ?: "Configuração inválida."
+                        )
+                    }
+                }
+        }
+    }
+
     // ---------- WATER ----------
     fun addWater(amountMl: Int, beverageType: String = "Água") {
         viewModelScope.launch {
@@ -351,6 +382,13 @@ class MainViewModel(
             _snackbarMessage.value = "Remédio '${med.name}' arquivado"
             refreshSyncStatus()
         }
+    }
+
+    fun canScheduleExactAlarms(): Boolean = repository.canScheduleExactAlarms()
+
+    fun triggerTestMedicationAlarm() {
+        repository.scheduleTestMedicationAlarm()
+        _snackbarMessage.value = "Alarme de teste agendado para daqui a 5 segundos! Bloqueie a tela para testar."
     }
 
     // ---------- ROUTINES ----------
@@ -481,6 +519,7 @@ class MainViewModel(
                 }
             }
             _restTimer.value = RestTimerState()
+            onRestTimerFinished(exerciseName)
             _snackbarMessage.value = "Descanso finalizado! Próxima série de $exerciseName."
         }
     }
@@ -643,10 +682,13 @@ class MainViewModel(
         }
     }
 
-    class Factory(private val repository: FitnessRepository) : ViewModelProvider.Factory {
+    class Factory(
+        private val repository: FitnessRepository,
+        private val onRestTimerFinished: (String) -> Unit = {}
+    ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return MainViewModel(repository) as T
+            return MainViewModel(repository, onRestTimerFinished) as T
         }
     }
 }

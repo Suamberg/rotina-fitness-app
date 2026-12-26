@@ -8,6 +8,7 @@ import com.rotinafitness.app.data.local.MedicationLogEntity
 import com.rotinafitness.app.data.local.PendingDeletionEntity
 import com.rotinafitness.app.data.local.RoutineEntity
 import com.rotinafitness.app.data.local.RoutineLogEntity
+import com.rotinafitness.app.data.local.SupabaseRuntimeConfig
 import com.rotinafitness.app.data.local.UserPreferences
 import com.rotinafitness.app.data.local.UserPreferencesStore
 import com.rotinafitness.app.data.local.WaterLogEntity
@@ -68,6 +69,7 @@ class FitnessRepository(
     val preferences: Flow<UserPreferences> = prefs.preferences
     val authSession: Flow<AuthSession?> = authStore.session
     val isSupabaseConfigured: Boolean get() = supabase.isConfigured
+    val supabaseBaseUrl: String get() = supabase.currentBaseUrl
 
     val exercises: Flow<List<ExerciseGuide>> = dao.observeExercises().map { list ->
         list.map { it.toDomain() }
@@ -234,6 +236,7 @@ class FitnessRepository(
     }
 
     suspend fun ensureSeeded() {
+        loadRuntimeSupabaseConfig()
         val existingSlugs = dao.getAllExercises().map { it.slug }.toSet()
         val missingExercises = ExerciseCatalogSeed.exercises.filterNot { existingSlugs.contains(it.slug) }
         if (missingExercises.isNotEmpty()) {
@@ -307,6 +310,24 @@ class FitnessRepository(
 
         val currentPrefs = prefs.getSnapshot()
         scheduleWaterReminders(currentPrefs.waterRemindersEnabled)
+    }
+
+    // ---------- RUNTIME SUPABASE CONFIG ----------
+    suspend fun loadRuntimeSupabaseConfig() {
+        val saved = authStore.getSupabaseConfig() ?: return
+        if (saved.url.startsWith("https://") && saved.anonKey.isNotBlank()) {
+            supabase.updateCredentials(saved.url, saved.anonKey)
+        }
+    }
+
+    suspend fun configureSupabaseRuntime(url: String, anonKey: String): Result<Unit> = runCatching {
+        val cleanUrl = url.trim().trimEnd('/')
+        val cleanKey = anonKey.trim()
+        require(cleanUrl.startsWith("https://")) { "A URL do Supabase deve começar com https://" }
+        require(cleanKey.isNotEmpty()) { "Informe a Publishable Key ou Anon Key do projeto." }
+        authStore.saveSupabaseConfig(SupabaseRuntimeConfig(cleanUrl, cleanKey))
+        supabase.updateCredentials(cleanUrl, cleanKey)
+        enqueueBackgroundSync()
     }
 
     // ---------- AUTH ----------
@@ -480,7 +501,14 @@ class FitnessRepository(
 
     suspend fun archiveMedication(medicationId: String) {
         dao.deactivateMedication(medicationId, System.currentTimeMillis())
+        alarmScheduler.cancel(medicationId)
         triggerSyncIfAuthenticated()
+    }
+
+    fun canScheduleExactAlarms(): Boolean = alarmScheduler.canScheduleExact()
+
+    fun scheduleTestMedicationAlarm() {
+        alarmScheduler.scheduleTestAlarmInFiveSeconds()
     }
 
     // ---------- ROUTINES ----------
@@ -734,7 +762,7 @@ class FitnessRepository(
         val currentPrefs = prefs.getSnapshot()
         val message = customMessage ?: when {
             !supabase.isConfigured ->
-                "Offline-first ativo (configure SUPABASE_URL no local.properties)"
+                "Offline-first ativo (configure a chave do Supabase na conta)"
             session == null ->
                 "Offline-first ativo • Entre na conta para sincronizar ($pending pendente(s))"
             pending == 0 ->

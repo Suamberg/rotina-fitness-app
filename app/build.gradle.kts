@@ -15,10 +15,15 @@ val localProperties = Properties().apply {
     }
 }
 
-fun readConfig(key: String): String {
+fun readConfig(key: String, defaultValue: String = ""): String {
     val fromLocal = localProperties.getProperty(key)?.trim().orEmpty()
     val fromEnv = System.getenv(key)?.trim().orEmpty()
-    return (if (fromLocal.isNotEmpty()) fromLocal else fromEnv)
+    val resolved = when {
+        fromLocal.isNotEmpty() -> fromLocal
+        fromEnv.isNotEmpty() -> fromEnv
+        else -> defaultValue
+    }
+    return resolved
         .replace("\\", "\\\\")
         .replace("\"", "\\\"")
 }
@@ -31,12 +36,16 @@ android {
         applicationId = "com.rotinafitness.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        buildConfigField("String", "SUPABASE_URL", "\"${readConfig("SUPABASE_URL")}\"")
+        buildConfigField(
+            "String",
+            "SUPABASE_URL",
+            "\"${readConfig("SUPABASE_URL", "https://hqysrfrzughzxrnpvfms.supabase.co")}\""
+        )
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"${readConfig("SUPABASE_ANON_KEY")}\"")
     }
 
