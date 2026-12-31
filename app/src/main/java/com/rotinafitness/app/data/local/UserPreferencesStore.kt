@@ -14,6 +14,23 @@ import kotlinx.coroutines.flow.map
 
 private val Context.userPreferencesDataStore: DataStore<Preferences> by preferencesDataStore(name = "user_prefs")
 
+enum class AppThemeMode(val storageKey: String, val labelPt: String) {
+    SYSTEM("system", "Automático"),
+    LIGHT("light", "Claro"),
+    DARK("dark", "Escuro");
+
+    fun next(): AppThemeMode = when (this) {
+        SYSTEM -> LIGHT
+        LIGHT -> DARK
+        DARK -> SYSTEM
+    }
+
+    companion object {
+        fun fromStorageKey(raw: String?): AppThemeMode =
+            entries.firstOrNull { it.storageKey.equals(raw, ignoreCase = true) } ?: SYSTEM
+    }
+}
+
 data class UserPreferences(
     val dailyWaterGoalMl: Int = 2500,
     val wakeHour: Int = 7,
@@ -21,7 +38,8 @@ data class UserPreferences(
     val waterRemindersEnabled: Boolean = true,
     val lastSyncIso: String? = null,
     val lastSyncUserId: String? = null,
-    val initialSeedCompleted: Boolean = false
+    val initialSeedCompleted: Boolean = false,
+    val themeMode: String = AppThemeMode.SYSTEM.storageKey
 )
 
 class UserPreferencesStore(private val context: Context) {
@@ -34,6 +52,7 @@ class UserPreferencesStore(private val context: Context) {
         val LAST_SYNC_ISO = stringPreferencesKey("last_sync_iso")
         val LAST_SYNC_USER_ID = stringPreferencesKey("last_sync_user_id")
         val INITIAL_SEED_COMPLETED = booleanPreferencesKey("initial_seed_completed")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
     }
 
     val preferences: Flow<UserPreferences> = context.userPreferencesDataStore.data.map { prefs ->
@@ -44,7 +63,8 @@ class UserPreferencesStore(private val context: Context) {
             waterRemindersEnabled = prefs[Keys.WATER_REMINDERS_ENABLED] ?: true,
             lastSyncIso = prefs[Keys.LAST_SYNC_ISO],
             lastSyncUserId = prefs[Keys.LAST_SYNC_USER_ID],
-            initialSeedCompleted = prefs[Keys.INITIAL_SEED_COMPLETED] ?: false
+            initialSeedCompleted = prefs[Keys.INITIAL_SEED_COMPLETED] ?: false,
+            themeMode = prefs[Keys.THEME_MODE] ?: AppThemeMode.SYSTEM.storageKey
         )
     }
 
@@ -86,6 +106,12 @@ class UserPreferencesStore(private val context: Context) {
     suspend fun setInitialSeedCompleted(completed: Boolean = true) {
         context.userPreferencesDataStore.edit { prefs ->
             prefs[Keys.INITIAL_SEED_COMPLETED] = completed
+        }
+    }
+
+    suspend fun setThemeMode(modeKey: String) {
+        context.userPreferencesDataStore.edit { prefs ->
+            prefs[Keys.THEME_MODE] = AppThemeMode.fromStorageKey(modeKey).storageKey
         }
     }
 }

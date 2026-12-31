@@ -88,21 +88,23 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cat <<'EOF' > /tmp/release_notes.md
-          ### Novidades da versão
+          ### Novidades da versão (UI/UX Pro Max)
 
-          - **Atualização por dentro do próprio app (OTA via GitHub Releases)**: verifique novas versões, baixe com barra de progresso em tempo real e validação `SHA-256`, e abra o instalador do Android direto pelo menu `⋮` → **Atualizar aplicativo** ou pelo banner automático na tela **Hoje**.
-          - **Assinatura permanente de release (`v1.3.0+`)**: a partir desta versão, todas as próximas atualizações instalam **por cima da versão atual**, sem precisar desinstalar e sem perder nenhum dado local.
+          - **Novo Sistema de Design 3 Camadas**: tokens de cor semânticos (esmeralda para treino, azul oceano para hidratação, âmbar para sequências/alertas), bordas e superfícies refinadas, contraste acessível WCAG AA+ e tipografia com numerais tabulares.
+          - **Seletor de Tema (`Automático / Claro / Escuro`)**: alterne direto no topo da tela **Hoje** ou pelo menu **`⋮`** — preferência salva no dispositivo + barras de status/navegação edge-to-edge.
+          - **Tela Hoje como Command Center**: saudação dinâmica, pill clicável de status de sincronização, anel circular de progresso diário, cards de hidratação/treino mais claros, listas ordenadas (pendentes primeiro) e feedback háptico.
+          - **Treino ergonômico para uma mão**: steppers `-2,5 / +2,5 kg` e `-1 / +1 rep`, bolinhas visuais por série, barra de descanso global persistente (`MM:SS`) ao trocar de aba, menus `⋮` limpos, catálogo em `LazyColumn` de alta performance e guia numerado passo a passo.
+          - **Água, Remédios e Rotina renovados**: medidor circular + gráfico vertical dos últimos 7 dias na tela de Água, grid 2×2 de atalhos rápidos, anel de adesão e `ExtendedFAB` em Remédios/Rotina, atalhos de horário/descanso nos formulários, alternância de visibilidade de senha/chave no `AuthDialog` e **widget de água** com barra de progresso.
 
-          ### Como instalar no Android
-          1. Baixe o arquivo `.apk` abaixo diretamente no celular.
-          2. *(Última vez manual)* Se estiver vindo da `v1.1.0` ou `v1.2.0`, desinstale a versão anterior para passar a usar a assinatura permanente da `v1.3.0`.
-          3. Daqui em diante, basta abrir o app → tela **Hoje** → menu **`⋮`** → **Atualizar aplicativo** (ou tocar no banner quando houver novidade)!
+          ### Como atualizar
+          - **Já está na `v1.3.0`?** Basta abrir o app → tela **Hoje** → tocar em **Atualizar** no banner (ou menu **`⋮` → Atualizar aplicativo**). A atualização instala por cima sem perder nenhum dado!
+          - **Primeira instalação?** Baixe o `.apk` abaixo diretamente no celular e instale normalmente.
           EOF
           APK_FILE="RotinaFitness-${GITHUB_REF_NAME}.apk"
           if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
             gh release upload "${GITHUB_REF_NAME}" "${APK_FILE}" --clobber
           else
             gh release create "${GITHUB_REF_NAME}" "${APK_FILE}" \
-              --title "RotinaFitness ${GITHUB_REF_NAME} — Atualização Interna (OTA)" \
+              --title "RotinaFitness ${GITHUB_REF_NAME} — UI/UX Pro Max" \
               --notes-file /tmp/release_notes.md
           fi

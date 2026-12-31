@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.rotinafitness.app.BuildConfig
+import com.rotinafitness.app.data.local.AppThemeMode
 import com.rotinafitness.app.data.local.UserPreferences
 import com.rotinafitness.app.data.repository.FitnessRepository
 import com.rotinafitness.app.domain.calculator.FitnessCalculators
@@ -81,6 +82,7 @@ data class ShareDialogState(
 data class RestTimerState(
     val isRunning: Boolean = false,
     val secondsRemaining: Int = 0,
+    val totalSeconds: Int = 0,
     val exerciseName: String = ""
 )
 
@@ -396,6 +398,18 @@ class MainViewModel(
             repository.updateWaterReminders(enabled)
             _snackbarMessage.value = if (enabled) "Lembretes de água ativados" else "Lembretes de água pausados"
         }
+    }
+
+    fun setThemeMode(mode: AppThemeMode) {
+        viewModelScope.launch {
+            repository.updateThemeMode(mode)
+            _snackbarMessage.value = "Tema alterado para: ${mode.labelPt}"
+        }
+    }
+
+    fun cycleThemeMode() {
+        val current = AppThemeMode.fromStorageKey(preferences.value.themeMode)
+        setThemeMode(current.next())
     }
 
     // ---------- MEDICATIONS ----------
@@ -800,6 +814,7 @@ class MainViewModel(
         _restTimer.value = RestTimerState(
             isRunning = true,
             secondsRemaining = seconds,
+            totalSeconds = seconds,
             exerciseName = exerciseName
         )
         timerJob = viewModelScope.launch {
@@ -818,7 +833,8 @@ class MainViewModel(
     fun adjustRestTimer(deltaSeconds: Int) {
         _restTimer.update {
             val next = (it.secondsRemaining + deltaSeconds).coerceAtLeast(0)
-            it.copy(secondsRemaining = next, isRunning = next > 0)
+            val nextTotal = maxOf(it.totalSeconds, next)
+            it.copy(secondsRemaining = next, totalSeconds = nextTotal, isRunning = next > 0)
         }
         if (_restTimer.value.secondsRemaining == 0) {
             timerJob?.cancel()

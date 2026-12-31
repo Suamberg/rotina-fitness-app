@@ -3,19 +3,30 @@ package com.rotinafitness.app.ui.screens
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -31,27 +42,34 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileOpen
+import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -64,11 +82,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.rotinafitness.app.domain.importer.ExerciseFuzzyMatcher
@@ -81,10 +104,15 @@ import com.rotinafitness.app.ui.MainViewModel
 import com.rotinafitness.app.ui.ShareDialogState
 import com.rotinafitness.app.ui.components.CatalogExerciseFormDialog
 import com.rotinafitness.app.ui.components.ConfirmDeleteDialog
+import com.rotinafitness.app.ui.components.EmptyStateCard
+import com.rotinafitness.app.ui.components.GlobalRestTimerBar
+import com.rotinafitness.app.ui.components.StatusPill
+import com.rotinafitness.app.ui.components.UiFormatters
 import com.rotinafitness.app.ui.components.WorkoutDayFormDialog
 import com.rotinafitness.app.ui.components.WorkoutExerciseFormDialog
 import com.rotinafitness.app.ui.components.WorkoutPlanFormDialog
 import com.rotinafitness.app.ui.components.formatWeekdaysSummary
+import com.rotinafitness.app.ui.theme.LocalExtendedColors
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -101,10 +129,12 @@ fun WorkoutScreen(viewModel: MainViewModel) {
     var guideOnlyFromCatalog by remember { mutableStateOf<ExerciseGuide?>(null) }
     var showCatalogSheet by remember { mutableStateOf(false) }
 
+    var showPlanMenu by remember { mutableStateOf(false) }
     var showCreatePlanDialog by remember { mutableStateOf(false) }
     var showEditPlanDialog by remember { mutableStateOf(false) }
     var showDeletePlanConfirm by remember { mutableStateOf(false) }
 
+    var showDayMenu by remember { mutableStateOf(false) }
     var showCreateDayDialog by remember { mutableStateOf(false) }
     var dayToEdit by remember { mutableStateOf<WorkoutDayWithExercises?>(null) }
     var dayToDelete by remember { mutableStateOf<WorkoutDayWithExercises?>(null) }
@@ -120,45 +150,102 @@ fun WorkoutScreen(viewModel: MainViewModel) {
     val currentDay = days.getOrNull(safeIndex)
 
     LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // ---------- PLAN HEADER ----------
         item {
-            Spacer(modifier = Modifier.height(8.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.Top
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         Text(
                             text = activePlan?.title ?: "Treino",
-                            style = MaterialTheme.typography.headlineSmall
+                            style = MaterialTheme.typography.headlineMedium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        Text(
-                            text = "Personal: ${activePlan?.trainerName ?: "—"} • Origem: ${activePlan?.sourceType ?: "—"}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    if (activePlan != null) {
-                        Row {
-                            IconButton(onClick = { showEditPlanDialog = true }) {
-                                Icon(Icons.Filled.Edit, contentDescription = "Editar ficha")
+                        if (activePlan != null) {
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                StatusPill(
+                                    text = activePlan!!.trainerName,
+                                    icon = Icons.Filled.Person,
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                StatusPill(
+                                    text = UiFormatters.formatSourceLabel(
+                                        activePlan!!.sourceType,
+                                        activePlan!!.sourceCode
+                                    ),
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
                             }
-                            IconButton(onClick = { showDeletePlanConfirm = true }) {
-                                Icon(
-                                    Icons.Filled.Delete,
-                                    contentDescription = "Excluir ficha",
-                                    tint = MaterialTheme.colorScheme.error
+                        }
+                    }
+                    Box {
+                        IconButton(onClick = { showPlanMenu = true }) {
+                            Icon(Icons.Filled.MoreVert, contentDescription = "Opções da ficha")
+                        }
+                        DropdownMenu(
+                            expanded = showPlanMenu,
+                            onDismissRequest = { showPlanMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Nova Ficha Manual") },
+                                leadingIcon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                                onClick = {
+                                    showPlanMenu = false
+                                    showCreatePlanDialog = true
+                                }
+                            )
+                            if (activePlan != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Editar Ficha Atual") },
+                                    leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+                                    onClick = {
+                                        showPlanMenu = false
+                                        showEditPlanDialog = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Compartilhar Ficha") },
+                                    leadingIcon = { Icon(Icons.Filled.Share, contentDescription = null) },
+                                    onClick = {
+                                        showPlanMenu = false
+                                        viewModel.openShareDialog()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Excluir Ficha Atual") },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Filled.Delete,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.error
+                                        )
+                                    },
+                                    onClick = {
+                                        showPlanMenu = false
+                                        showDeletePlanConfirm = true
+                                    }
                                 )
                             }
                         }
                     }
                 }
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -166,90 +253,55 @@ fun WorkoutScreen(viewModel: MainViewModel) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     FilledTonalButton(onClick = { viewModel.openImportDialog(0) }) {
-                        Icon(Icons.Filled.FileDownload, contentDescription = null)
+                        Icon(Icons.Filled.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Importar")
                     }
-                    OutlinedButton(onClick = { showCreatePlanDialog = true }) {
-                        Icon(Icons.Filled.Add, contentDescription = null)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Nova Ficha")
-                    }
-                    OutlinedButton(
-                        onClick = { viewModel.openShareDialog() },
-                        enabled = activePlan != null
-                    ) {
-                        Icon(Icons.Filled.Share, contentDescription = null)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Compartilhar")
-                    }
                     OutlinedButton(onClick = { showCatalogSheet = true }) {
-                        Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null)
+                        Icon(
+                            Icons.AutoMirrored.Filled.MenuBook,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Catálogo (${catalog.size})")
                     }
+                    if (activePlan != null) {
+                        OutlinedButton(onClick = { viewModel.openShareDialog() }) {
+                            Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Compartilhar")
+                        }
+                    }
                 }
             }
         }
 
+        // ---------- EMPTY PLAN STATE ----------
         if (activePlan == null) {
             item {
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text("Nenhuma ficha ativa", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text(
-                            "Crie sua ficha manualmente do zero ou importe direto do WhatsApp, código curto ou arquivo .txt/.json.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { showCreatePlanDialog = true }, modifier = Modifier.weight(1f)) {
-                                Text("Criar Ficha Manual")
-                            }
-                            OutlinedButton(onClick = { viewModel.openImportDialog(0) }, modifier = Modifier.weight(1f)) {
-                                Text("Importar Ficha")
-                            }
-                        }
-                    }
-                }
+                EmptyStateCard(
+                    icon = Icons.Filled.FitnessCenter,
+                    title = "Nenhuma ficha ativa",
+                    subtitle = "Crie sua ficha manualmente do zero ou importe direto do WhatsApp, código curto ou arquivo .txt/.json.",
+                    actionLabel = "Criar Ficha Manual",
+                    onAction = { showCreatePlanDialog = true }
+                )
             }
         }
 
-        // Cronômetro de Descanso ao vivo
+        // ---------- LIVE REST TIMER ----------
         if (restTimer.isRunning) {
             item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(Icons.Filled.Timer, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Descanso: ${restTimer.secondsRemaining}s",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(restTimer.exerciseName, style = MaterialTheme.typography.labelMedium)
-                        }
-                        TextButton(onClick = { viewModel.adjustRestTimer(-15) }) { Text("-15s") }
-                        TextButton(onClick = { viewModel.adjustRestTimer(15) }) { Text("+15s") }
-                        Button(onClick = { viewModel.stopRestTimer() }) { Text("Pular") }
-                    }
-                }
+                GlobalRestTimerBar(
+                    restTimer = restTimer,
+                    onAdjust = viewModel::adjustRestTimer,
+                    onSkip = viewModel::stopRestTimer
+                )
             }
         }
 
-        // Seletor de divisão A / B / C + ações da divisão
+        // ---------- DIVISION SELECTOR & SUMMARY CARD ----------
         if (activePlan != null) {
             item {
                 Row(
@@ -266,61 +318,141 @@ fun WorkoutScreen(viewModel: MainViewModel) {
                             label = { Text("Treino ${day.label}") }
                         )
                     }
-                    AssistChip(
+                    FilterChip(
+                        selected = false,
                         onClick = { showCreateDayDialog = true },
-                        leadingIcon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                        leadingIcon = { Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp)) },
                         label = { Text("Divisão") }
                     )
                 }
+
                 currentDay?.let { day ->
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(
+                    Spacer(modifier = Modifier.height(8.dp))
+                    val completedExercises = day.exercises.count { it.completedSetsToday >= it.sets && it.sets > 0 }
+                    val totalExercises = day.exercises.size
+                    val dayProgress = if (totalExercises > 0) {
+                        completedExercises.toFloat() / totalExercises.toFloat()
+                    } else 0f
+                    val animatedDayProgress by animateFloatAsState(
+                        targetValue = dayProgress,
+                        animationSpec = tween(400),
+                        label = "day_progress"
+                    )
+                    val extended = LocalExtendedColors.current
+
+                    Card(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        shape = MaterialTheme.shapes.large,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Foco: ${day.name} (${day.exercises.size} exercícios)",
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                            if (day.weekdays.isNotEmpty()) {
-                                Text(
-                                    text = formatWeekdaysSummary(day.weekdays),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                        Column(
+                            modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 14.dp, end = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = "Treino ${day.label} — ${day.name}",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        if (day.weekdays.isNotEmpty()) {
+                                            StatusPill(
+                                                text = formatWeekdaysSummary(day.weekdays),
+                                                icon = Icons.Filled.Schedule,
+                                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        StatusPill(
+                                            text = "$completedExercises/$totalExercises feitos",
+                                            containerColor = if (totalExercises > 0 && completedExercises == totalExercises) {
+                                                extended.successContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.primaryContainer
+                                            },
+                                            contentColor = if (totalExercises > 0 && completedExercises == totalExercises) {
+                                                extended.onSuccessContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                            }
+                                        )
+                                    }
+                                }
+                                Box {
+                                    IconButton(onClick = { showDayMenu = true }) {
+                                        Icon(Icons.Filled.MoreVert, contentDescription = "Opções da divisão")
+                                    }
+                                    DropdownMenu(
+                                        expanded = showDayMenu,
+                                        onDismissRequest = { showDayMenu = false }
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text("Editar divisão") },
+                                            leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+                                            onClick = {
+                                                showDayMenu = false
+                                                dayToEdit = day
+                                            }
+                                        )
+                                        if (day.exercises.isNotEmpty()) {
+                                            DropdownMenuItem(
+                                                text = { Text("Limpar exercícios") },
+                                                leadingIcon = { Icon(Icons.Filled.DeleteSweep, contentDescription = null) },
+                                                onClick = {
+                                                    showDayMenu = false
+                                                    dayToClearExercises = day
+                                                }
+                                            )
+                                        }
+                                        DropdownMenuItem(
+                                            text = { Text("Excluir divisão") },
+                                            leadingIcon = {
+                                                Icon(
+                                                    Icons.Filled.Delete,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.error
+                                                )
+                                            },
+                                            onClick = {
+                                                showDayMenu = false
+                                                dayToDelete = day
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (totalExercises > 0) {
+                                LinearProgressIndicator(
+                                    progress = { animatedDayProgress },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(end = 10.dp)
+                                        .height(8.dp)
+                                        .clip(RoundedCornerShape(50)),
+                                    color = if (completedExercises == totalExercises) {
+                                        extended.successAccent
+                                    } else {
+                                        MaterialTheme.colorScheme.primary
+                                    },
+                                    trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    strokeCap = StrokeCap.Round
                                 )
                             }
-                        }
-                        Row {
-                            IconButton(onClick = { dayToEdit = day }) {
-                                Icon(Icons.Filled.Edit, contentDescription = "Editar divisão")
-                            }
-                            IconButton(onClick = { dayToDelete = day }) {
-                                Icon(
-                                    Icons.Filled.Delete,
-                                    contentDescription = "Excluir divisão",
-                                    tint = MaterialTheme.colorScheme.error
-                                )
-                            }
-                        }
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        FilledTonalButton(onClick = { showAddExerciseDialog = true }) {
-                            Icon(Icons.Filled.Add, contentDescription = null)
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Exercício")
-                        }
-                        if (day.exercises.isNotEmpty()) {
-                            TextButton(onClick = { dayToClearExercises = day }) {
-                                Icon(Icons.Filled.DeleteSweep, contentDescription = null)
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Limpar exercícios")
+
+                            FilledTonalButton(onClick = { showAddExerciseDialog = true }) {
+                                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Adicionar Exercício")
                             }
                         }
                     }
@@ -330,17 +462,17 @@ fun WorkoutScreen(viewModel: MainViewModel) {
 
         if (currentDay != null && currentDay.exercises.isEmpty()) {
             item {
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = "Nenhum exercício nesta divisão. Toque em '+ Exercício' para adicionar.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(16.dp)
-                    )
-                }
+                EmptyStateCard(
+                    icon = Icons.Filled.FitnessCenter,
+                    title = "Divisão sem exercícios",
+                    subtitle = "Adicione exercícios manualmente ou importe uma ficha pronta.",
+                    actionLabel = "Adicionar Exercício",
+                    onAction = { showAddExerciseDialog = true }
+                )
             }
         }
 
+        // ---------- EXERCISE CARDS ----------
         items(currentDay?.exercises.orEmpty(), key = { it.id }) { item ->
             WorkoutExerciseCard(
                 item = item,
@@ -363,8 +495,6 @@ fun WorkoutScreen(viewModel: MainViewModel) {
                 }
             )
         }
-
-        item { Spacer(modifier = Modifier.height(16.dp)) }
     }
 
     exerciseForGuide?.let { ex ->
@@ -553,157 +683,341 @@ private fun WorkoutExerciseCard(
     onClearTodaySets: () -> Unit,
     onLogSet: (Double, Int) -> Unit
 ) {
+    val haptics = LocalHapticFeedback.current
+    val extended = LocalExtendedColors.current
+    val isDone = item.completedSetsToday >= item.sets && item.sets > 0
+
     val defaultReps = remember(item.id, item.reps) {
         Regex("\\d+").find(item.reps)?.value ?: "10"
     }
     var weightText by remember(item.id, item.lastWeightKg) {
         mutableStateOf(
-            item.lastWeightKg?.let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() } ?: "20"
+            item.lastWeightKg?.let { UiFormatters.formatKgClean(it) } ?: "20"
         )
     }
     var repsText by remember(item.id, defaultReps) { mutableStateOf(defaultReps) }
+    var menuExpanded by remember { mutableStateOf(false) }
 
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(
+            containerColor = if (isDone) {
+                extended.successContainer.copy(alpha = 0.35f)
+            } else {
+                MaterialTheme.colorScheme.surface
+            }
+        ),
+        border = if (isDone) BorderStroke(1.dp, extended.successAccent.copy(alpha = 0.45f)) else null
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Card Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Top
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     Text(
                         text = item.guide?.namePt ?: item.rawName,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "${item.sets} séries × ${item.reps} • Descanso: ${item.restSeconds}s",
-                        style = MaterialTheme.typography.bodyMedium,
+                        text = "${item.sets} séries × ${item.reps} • Descanso ${item.restSeconds}s",
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary
                     )
                     item.guide?.primaryMuscles?.takeIf { it.isNotEmpty() }?.let { muscles ->
-                        Text(
-                            text = "Músculos: ${muscles.joinToString(", ")}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            muscles.forEach { muscle ->
+                                StatusPill(
+                                    text = muscle,
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                 }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    StatusPill(
                         text = "${item.completedSetsToday}/${item.sets}",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = if (item.completedSetsToday >= item.sets) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        }
+                        icon = if (isDone) Icons.Filled.Check else null,
+                        containerColor = if (isDone) extended.successContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = if (isDone) extended.onSuccessContainer else MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Row {
-                        IconButton(onClick = onEdit) {
-                            Icon(Icons.Filled.Edit, contentDescription = "Editar exercício")
+                    Box {
+                        IconButton(onClick = { menuExpanded = true }) {
+                            Icon(Icons.Filled.MoreVert, contentDescription = "Opções do exercício")
                         }
-                        IconButton(onClick = onDelete) {
-                            Icon(
-                                Icons.Filled.Delete,
-                                contentDescription = "Excluir exercício",
-                                tint = MaterialTheme.colorScheme.error
+                        DropdownMenu(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Guia e Evolução") },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onOpenGuide()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Editar exercício") },
+                                leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onEdit()
+                                }
+                            )
+                            if (item.completedSetsToday > 0) {
+                                DropdownMenuItem(
+                                    text = { Text("Desfazer última série") },
+                                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = null) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onUndoLastSet()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Zerar séries de hoje") },
+                                    leadingIcon = { Icon(Icons.Filled.DeleteSweep, contentDescription = null) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onClearTodaySets()
+                                    }
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text("Excluir exercício") },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Filled.Delete,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    onDelete()
+                                }
                             )
                         }
                     }
                 }
             }
 
-            if (item.bestWeightKg != null || item.estimatedOneRmKg != null) {
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    item.bestWeightKg?.let { pr ->
-                        AssistChip(
-                            onClick = onOpenGuide,
-                            leadingIcon = { Icon(Icons.Filled.EmojiEvents, contentDescription = null) },
-                            label = { Text("PR: ${formatKg(pr)} kg") }
-                        )
-                    }
-                    item.estimatedOneRmKg?.let { oneRm ->
-                        AssistChip(
-                            onClick = onOpenGuide,
-                            label = { Text("1RM est.: ${formatKg(oneRm)} kg") }
-                        )
-                    }
-                }
-            }
-
-            if (item.trainerNotes.isNotBlank()) {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "Personal: ${item.trainerNotes}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(10.dp)
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = weightText,
-                    onValueChange = { weightText = it },
-                    label = { Text("Carga (kg)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                OutlinedTextField(
-                    value = repsText,
-                    onValueChange = { repsText = it },
-                    label = { Text("Reps") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier.weight(0.8f)
-                )
-                Button(
-                    onClick = {
-                        val w = weightText.replace(",", ".").toDoubleOrNull() ?: 0.0
-                        val r = repsText.toIntOrNull() ?: 0
-                        onLogSet(w, r)
-                    }
-                ) {
-                    Icon(Icons.Filled.Check, contentDescription = null)
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Série")
-                }
-            }
-
+            // Visual Set Dots/Pills Row
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                OutlinedButton(onClick = onOpenGuide) {
-                    Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null)
+                for (setNum in 1..item.sets) {
+                    val completed = setNum <= item.completedSetsToday
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (completed) extended.successAccent else MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = if (completed) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            if (completed) {
+                                Icon(
+                                    Icons.Filled.Check,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.surface,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            }
+                            Text(
+                                text = "$setNum",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = if (completed) {
+                                    MaterialTheme.colorScheme.surface
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
+                    }
+                }
+                if (item.completedSetsToday > item.sets) {
+                    StatusPill(
+                        text = "+${item.completedSetsToday - item.sets} extra",
+                        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+                    )
+                }
+            }
+
+            // PR & 1RM Pills
+            if (item.bestWeightKg != null || item.estimatedOneRmKg != null) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    item.bestWeightKg?.let { pr ->
+                        StatusPill(
+                            text = "PR ${UiFormatters.formatKgClean(pr)} kg",
+                            icon = Icons.Filled.EmojiEvents,
+                            containerColor = extended.streakContainer,
+                            contentColor = extended.onStreakContainer,
+                            onClick = onOpenGuide
+                        )
+                    }
+                    item.estimatedOneRmKg?.let { oneRm ->
+                        StatusPill(
+                            text = "1RM est. ${UiFormatters.formatKgClean(oneRm)} kg",
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            onClick = onOpenGuide
+                        )
+                    }
+                }
+            }
+
+            // Trainer Notes Callout
+            if (item.trainerNotes.isNotBlank()) {
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Personal: ${item.trainerNotes}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
+            }
+
+            // One-Handed Stepper Controls
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    FilledTonalIconButton(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            weightText = UiFormatters.stepWeightKg(weightText, -2.5)
+                        }
+                    ) {
+                        Icon(Icons.Filled.Remove, contentDescription = "Diminuir carga 2,5 kg")
+                    }
+                    OutlinedTextField(
+                        value = weightText,
+                        onValueChange = { weightText = it },
+                        label = { Text("Carga (kg)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilledTonalIconButton(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            weightText = UiFormatters.stepWeightKg(weightText, 2.5)
+                        }
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = "Aumentar carga 2,5 kg")
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    FilledTonalIconButton(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            repsText = UiFormatters.stepIntValue(repsText, -1, 1, 200, defaultReps.toIntOrNull() ?: 10)
+                        }
+                    ) {
+                        Icon(Icons.Filled.Remove, contentDescription = "Diminuir repetições")
+                    }
+                    OutlinedTextField(
+                        value = repsText,
+                        onValueChange = { repsText = it },
+                        label = { Text("Reps") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilledTonalIconButton(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            repsText = UiFormatters.stepIntValue(repsText, 1, 1, 200, defaultReps.toIntOrNull() ?: 10)
+                        }
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = "Aumentar repetições")
+                    }
+                }
+            }
+
+            // Tactile Primary Set Log Button
+            Button(
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    val w = weightText.replace(",", ".").toDoubleOrNull() ?: 0.0
+                    val r = repsText.toIntOrNull() ?: 0
+                    onLogSet(w, r)
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+            ) {
+                Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    if (isDone) "+ Série Extra" else "Registrar ${item.completedSetsToday + 1}ª Série"
+                )
+            }
+
+            // Quick secondary row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = onOpenGuide) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.MenuBook,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(if (item.guide != null) "Guia e Evolução" else "Detalhes")
                 }
                 if (item.completedSetsToday > 0) {
                     TextButton(onClick = onUndoLastSet) {
-                        Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = null)
+                        Icon(
+                            Icons.AutoMirrored.Filled.Undo,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("Desfazer")
-                    }
-                    TextButton(onClick = onClearTodaySets) {
-                        Icon(Icons.Filled.DeleteSweep, contentDescription = null)
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Zerar hoje")
                     }
                 }
             }
@@ -713,6 +1027,7 @@ private fun WorkoutExerciseCard(
 
 @Composable
 private fun ExerciseGuideSheetContent(item: WorkoutExerciseDetail) {
+    val extended = LocalExtendedColors.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -727,23 +1042,35 @@ private fun ExerciseGuideSheetContent(item: WorkoutExerciseDetail) {
 
         if (item.bestWeightKg != null || item.recentSetsSummary.isNotEmpty()) {
             Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                colors = CardDefaults.cardColors(containerColor = extended.waterContainer),
+                shape = MaterialTheme.shapes.large,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.EmojiEvents, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
+                        Icon(Icons.Filled.EmojiEvents, contentDescription = null, tint = extended.waterAccent)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Sua Evolução & Recorde (PR)", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Sua Evolução & Recorde (PR)",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = extended.onWaterContainer
+                        )
                     }
                     item.bestWeightKg?.let { pr ->
-                        val oneRmText = item.estimatedOneRmKg?.let { " • 1RM estimado (Epley): ${formatKg(it)} kg" }.orEmpty()
-                        Text("Maior carga: ${formatKg(pr)} kg$oneRmText", style = MaterialTheme.typography.bodyMedium)
+                        val oneRmText = item.estimatedOneRmKg?.let {
+                            " • 1RM est. (Epley): ${UiFormatters.formatKgClean(it)} kg"
+                        }.orEmpty()
+                        Text(
+                            "Maior carga: ${UiFormatters.formatKgClean(pr)} kg$oneRmText",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = extended.onWaterContainer
+                        )
                     }
                     if (item.recentSetsSummary.isNotEmpty()) {
                         Text(
                             "Últimas séries: ${item.recentSetsSummary.joinToString(" | ")}",
-                            style = MaterialTheme.typography.labelMedium
+                            style = MaterialTheme.typography.labelMedium,
+                            color = extended.onWaterContainer.copy(alpha = 0.85f)
                         )
                     }
                 }
@@ -753,16 +1080,21 @@ private fun ExerciseGuideSheetContent(item: WorkoutExerciseDetail) {
         if (item.trainerNotes.isNotBlank()) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                shape = MaterialTheme.shapes.large,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = "Recomendação do seu Personal",
                         style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(item.trainerNotes, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        item.trainerNotes,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
                 }
             }
         }
@@ -770,8 +1102,9 @@ private fun ExerciseGuideSheetContent(item: WorkoutExerciseDetail) {
         val guide = item.guide
         if (guide == null) {
             Text(
-                text = "Este exercício foi importado como '${item.rawName}' e não encontrou correspondência automática no catálogo local. Você ainda pode acompanhar suas séries e notas do personal normalmente.",
-                style = MaterialTheme.typography.bodyMedium
+                text = "Este exercício foi salvo como '${item.rawName}' e não encontrou correspondência automática no catálogo local. Você ainda pode acompanhar suas séries e notas normalmente.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         } else {
             GuideBody(guide)
@@ -798,35 +1131,94 @@ private fun CatalogGuideSheetContent(guide: ExerciseGuide) {
 
 @Composable
 private fun GuideBody(guide: ExerciseGuide) {
-    Text("Equipamento: ${guide.equipment}", style = MaterialTheme.typography.bodyMedium)
-    Text(
-        "Músculos principais: ${guide.primaryMuscles.joinToString(", ")}",
-        style = MaterialTheme.typography.bodyMedium,
-        fontWeight = FontWeight.SemiBold
-    )
-    if (guide.secondaryMuscles.isNotEmpty()) {
-        Text(
-            "Secundários: ${guide.secondaryMuscles.joinToString(", ")}",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        modifier = Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        StatusPill(
+            text = guide.equipment,
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
         )
+        guide.primaryMuscles.forEach { muscle ->
+            StatusPill(
+                text = muscle,
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+            )
+        }
+        guide.secondaryMuscles.forEach { muscle ->
+            StatusPill(
+                text = muscle,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 
     HorizontalDivider()
     Text("Como executar passo a passo", style = MaterialTheme.typography.titleMedium)
-    guide.instructionsPt.forEachIndexed { index, step ->
-        Text("${index + 1}. $step", style = MaterialTheme.typography.bodyMedium)
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        guide.instructionsPt.forEachIndexed { index, step ->
+            Row(
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "${index + 1}",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+                Text(
+                    text = step,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
     }
 
     if (guide.commonMistakesPt.isNotEmpty()) {
-        HorizontalDivider()
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("Erros comuns para evitar", style = MaterialTheme.typography.titleMedium)
-        }
-        guide.commonMistakesPt.forEach { mistake ->
-            Text("• $mistake", style = MaterialTheme.typography.bodyMedium)
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+            shape = MaterialTheme.shapes.large,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Filled.Warning,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        "Erros comuns para evitar",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                }
+                guide.commonMistakesPt.forEach { mistake ->
+                    Text(
+                        "• $mistake",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                }
+            }
         }
     }
 }
@@ -844,6 +1236,7 @@ private fun ExerciseCatalogSheetContent(
     var query by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("all") }
     var showCreateDialog by remember { mutableStateOf(false) }
+    var showHeaderMenu by remember { mutableStateOf(false) }
     var guideToEdit by remember { mutableStateOf<ExerciseGuide?>(null) }
     var guideToDelete by remember { mutableStateOf<ExerciseGuide?>(null) }
     var showDeleteAllConfirm by remember { mutableStateOf(false) }
@@ -861,111 +1254,168 @@ private fun ExerciseCatalogSheetContent(
         }
     }
 
-    Column(
+    LazyColumn(
         modifier = Modifier
             .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 8.dp),
+            .heightIn(max = 560.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("Catálogo (${filtered.size})", style = MaterialTheme.typography.headlineSmall)
-            FilledTonalButton(onClick = { showCreateDialog = true }) {
-                Icon(Icons.Filled.Add, contentDescription = null)
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Criar")
-            }
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            OutlinedButton(onClick = onRestoreDefault) {
-                Icon(Icons.Filled.Restore, contentDescription = null)
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Restaurar padrão (24)")
-            }
-            if (catalog.isNotEmpty()) {
-                TextButton(onClick = { showDeleteAllConfirm = true }) {
-                    Icon(Icons.Filled.DeleteSweep, contentDescription = null)
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Excluir todos")
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Catálogo (${filtered.size})", style = MaterialTheme.typography.headlineSmall)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FilledTonalButton(onClick = { showCreateDialog = true }) {
+                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Criar")
+                    }
+                    Box {
+                        IconButton(onClick = { showHeaderMenu = true }) {
+                            Icon(Icons.Filled.MoreVert, contentDescription = "Mais opções do catálogo")
+                        }
+                        DropdownMenu(
+                            expanded = showHeaderMenu,
+                            onDismissRequest = { showHeaderMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Restaurar padrão (24)") },
+                                leadingIcon = { Icon(Icons.Filled.Restore, contentDescription = null) },
+                                onClick = {
+                                    showHeaderMenu = false
+                                    onRestoreDefault()
+                                }
+                            )
+                            if (catalog.isNotEmpty()) {
+                                DropdownMenuItem(
+                                    text = { Text("Excluir todos") },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Filled.DeleteSweep,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.error
+                                        )
+                                    },
+                                    onClick = {
+                                        showHeaderMenu = false
+                                        showDeleteAllConfirm = true
+                                    }
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
 
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-            label = { Text("Buscar por exercício ou músculo") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
+        item {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                label = { Text("Buscar por exercício ou músculo") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = selectedCategory == "all", onClick = { selectedCategory = "all" }, label = { Text("Todos") })
-            FilterChip(selected = selectedCategory == "strength", onClick = { selectedCategory = "strength" }, label = { Text("Força") })
-            FilterChip(selected = selectedCategory == "core", onClick = { selectedCategory = "core" }, label = { Text("Core") })
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = selectedCategory == "all", onClick = { selectedCategory = "all" }, label = { Text("Todos") })
+                FilterChip(selected = selectedCategory == "strength", onClick = { selectedCategory = "strength" }, label = { Text("Força") })
+                FilterChip(selected = selectedCategory == "core", onClick = { selectedCategory = "core" }, label = { Text("Core") })
+            }
         }
 
         if (filtered.isEmpty()) {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = "Nenhum exercício encontrado. Crie um novo ou restaure o catálogo padrão.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(14.dp)
+            item {
+                EmptyStateCard(
+                    icon = Icons.Filled.Search,
+                    title = "Nenhum exercício encontrado",
+                    subtitle = "Crie um novo exercício ou restaure os 24 guias padrão.",
+                    actionLabel = "Restaurar padrão (24)",
+                    onAction = onRestoreDefault
                 )
             }
         }
 
-        filtered.forEach { guide ->
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(guide.namePt, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                "${guide.primaryMuscles.joinToString(", ")} • ${guide.equipment}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        TextButton(onClick = { onSelectGuide(guide) }) {
-                            Text("Guia")
-                        }
+        items(filtered, key = { it.slug }) { guide ->
+            var itemMenu by remember { mutableStateOf(false) }
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onSelectGuide(guide) },
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            guide.namePt,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            "${guide.primaryMuscles.joinToString(", ")} • ${guide.equipment}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
-                    ) {
-                        IconButton(onClick = { guideToEdit = guide }) {
-                            Icon(Icons.Filled.Edit, contentDescription = "Editar exercício")
+                    Box {
+                        IconButton(onClick = { itemMenu = true }) {
+                            Icon(Icons.Filled.MoreVert, contentDescription = "Opções do exercício")
                         }
-                        IconButton(onClick = { guideToDelete = guide }) {
-                            Icon(
-                                Icons.Filled.Delete,
-                                contentDescription = "Excluir exercício",
-                                tint = MaterialTheme.colorScheme.error
+                        DropdownMenu(
+                            expanded = itemMenu,
+                            onDismissRequest = { itemMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Ver guia") },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null) },
+                                onClick = {
+                                    itemMenu = false
+                                    onSelectGuide(guide)
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Editar") },
+                                leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+                                onClick = {
+                                    itemMenu = false
+                                    guideToEdit = guide
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Excluir") },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Filled.Delete,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                },
+                                onClick = {
+                                    itemMenu = false
+                                    guideToDelete = guide
+                                }
                             )
                         }
                     }
                 }
             }
         }
-
-        Spacer(modifier = Modifier.height(24.dp))
     }
 
     if (showCreateDialog) {
@@ -1031,7 +1481,8 @@ private fun ShareWorkoutSheetContent(
         Text("Compartilhar Ficha", style = MaterialTheme.typography.headlineSmall)
         Text(
             "Envie seu treino para o aluno ou outro celular via WhatsApp, JSON offline ou código curto na nuvem.",
-            style = MaterialTheme.typography.bodyMedium
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
         Button(
@@ -1068,12 +1519,27 @@ private fun ShareWorkoutSheetContent(
         state.generatedCode?.let { code ->
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                shape = MaterialTheme.shapes.large,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Código publicado!", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                    Text(code, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    Text("Link direto: rotinafitness://import/$code", style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        "Código publicado!",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Text(
+                        code,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Text(
+                        "Link direto: rotinafitness://import/$code",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                    )
                 }
             }
         }
@@ -1084,7 +1550,11 @@ private fun ShareWorkoutSheetContent(
             modifier = Modifier.fillMaxWidth()
         ) {
             if (state.isPublishing) {
-                CircularProgressIndicator(modifier = Modifier.padding(end = 8.dp))
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp
+                )
+                Spacer(modifier = Modifier.width(8.dp))
             } else {
                 Icon(Icons.Filled.CloudUpload, contentDescription = null)
                 Spacer(modifier = Modifier.width(6.dp))
@@ -1184,7 +1654,8 @@ private fun ImportWorkoutSheetContent(
             0 -> {
                 Text(
                     "Cole a mensagem que o personal mandou no WhatsApp (ou compartilhe o texto direto para o app).",
-                    style = MaterialTheme.typography.bodyMedium
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 OutlinedTextField(
                     value = state.rawText,
@@ -1214,7 +1685,8 @@ private fun ImportWorkoutSheetContent(
             1 -> {
                 Text(
                     "Digite o código curto enviado pelo personal (códigos de teste offline: TR-2026 ou INIC-01).",
-                    style = MaterialTheme.typography.bodyMedium
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 OutlinedTextField(
                     value = state.shareCode,
@@ -1239,7 +1711,8 @@ private fun ImportWorkoutSheetContent(
             2 -> {
                 Text(
                     "Cole um arquivo JSON no formato canônico para importar 100% offline.",
-                    style = MaterialTheme.typography.bodyMedium
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 OutlinedTextField(
                     value = state.jsonText,
@@ -1270,11 +1743,16 @@ private fun ImportWorkoutSheetContent(
         state.previewPayload?.let { payload ->
             HorizontalDivider()
             Text("Pré-visualização da Ficha", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text("${payload.title} • ${payload.trainerName}", style = MaterialTheme.typography.bodyMedium)
+            Text(
+                "${payload.title} • ${payload.trainerName}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             payload.days.forEach { day ->
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
                 ) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("Treino ${day.label} — ${day.name}", fontWeight = FontWeight.Bold)
@@ -1284,7 +1762,7 @@ private fun ImportWorkoutSheetContent(
                             }
                             val badge = if (matchedName != null) "✓ Guia: $matchedName" else "• Nome livre"
                             Text(
-                                "${ex.rawName} (${ex.sets}x${ex.reps}, ${ex.restSeconds}s) — $badge",
+                                "${ex.rawName} (${ex.sets}×${ex.reps}, ${ex.restSeconds}s) — $badge",
                                 style = MaterialTheme.typography.labelMedium
                             )
                         }
@@ -1304,6 +1782,3 @@ private fun ImportWorkoutSheetContent(
         Spacer(modifier = Modifier.height(24.dp))
     }
 }
-
-private fun formatKg(value: Double): String =
-    if (value % 1.0 == 0.0) value.toInt().toString() else value.toString()

@@ -20,12 +20,15 @@ import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -40,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.rotinafitness.app.ui.AuthMode
@@ -57,6 +61,8 @@ fun AuthDialog(viewModel: MainViewModel) {
         mutableStateOf(viewModel.currentSupabaseUrl().ifBlank { DEFAULT_SUPABASE_URL })
     }
     var serverAnonKey by remember(authState.isVisible) { mutableStateOf("") }
+    var showAnonKey by remember(authState.isVisible) { mutableStateOf(false) }
+    var showPassword by remember(authState.isVisible) { mutableStateOf(false) }
 
     if (!authState.isVisible) return
 
@@ -105,8 +111,16 @@ fun AuthDialog(viewModel: MainViewModel) {
                         onValueChange = { serverAnonKey = it },
                         label = { Text("Publishable / Anon Key (sb_publishable_... ou eyJ...)") },
                         leadingIcon = { Icon(Icons.Filled.Key, contentDescription = null) },
+                        trailingIcon = {
+                            IconButton(onClick = { showAnonKey = !showAnonKey }) {
+                                Icon(
+                                    imageVector = if (showAnonKey) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                    contentDescription = if (showAnonKey) "Ocultar chave" else "Mostrar chave"
+                                )
+                            }
+                        },
                         singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
+                        visualTransformation = if (showAnonKey) VisualTransformation.None else PasswordVisualTransformation(),
                         enabled = !authState.isLoading,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -251,8 +265,16 @@ fun AuthDialog(viewModel: MainViewModel) {
                             onValueChange = { viewModel.updateAuthPassword(it) },
                             label = { Text("Senha (mín. 6 caracteres)") },
                             leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
+                            trailingIcon = {
+                                IconButton(onClick = { showPassword = !showPassword }) {
+                                    Icon(
+                                        imageVector = if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                        contentDescription = if (showPassword) "Ocultar senha" else "Mostrar senha"
+                                    )
+                                }
+                            },
                             singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(),
+                            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                             enabled = !authState.isLoading,
                             modifier = Modifier.fillMaxWidth()

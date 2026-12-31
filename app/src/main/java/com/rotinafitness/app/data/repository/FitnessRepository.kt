@@ -8,6 +8,7 @@ import com.rotinafitness.app.data.local.MedicationLogEntity
 import com.rotinafitness.app.data.local.PendingDeletionEntity
 import com.rotinafitness.app.data.local.RoutineEntity
 import com.rotinafitness.app.data.local.RoutineLogEntity
+import com.rotinafitness.app.data.local.AppThemeMode
 import com.rotinafitness.app.data.local.SupabaseRuntimeConfig
 import com.rotinafitness.app.data.local.UserPreferences
 import com.rotinafitness.app.data.local.UserPreferencesStore
@@ -484,6 +485,10 @@ class FitnessRepository(
     suspend fun updateWaterReminders(enabled: Boolean) {
         prefs.setWaterRemindersEnabled(enabled)
         scheduleWaterReminders(enabled)
+    }
+
+    suspend fun updateThemeMode(mode: AppThemeMode) {
+        prefs.setThemeMode(mode.storageKey)
     }
 
     // ---------- MEDICATIONS ----------

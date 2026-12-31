@@ -158,6 +158,20 @@ fun MedicationFormDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf("07:00", "08:00", "12:00", "20:00", "22:00").forEach { preset ->
+                        FilterChip(
+                            selected = time.trim() == preset,
+                            onClick = { time = preset },
+                            label = { Text(preset) }
+                        )
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = stockText,
@@ -253,6 +267,20 @@ fun RoutineFormDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf("07:00", "08:00", "12:00", "20:00", "22:00").forEach { preset ->
+                        FilterChip(
+                            selected = time.trim() == preset,
+                            onClick = { time = preset },
+                            label = { Text(preset) }
+                        )
+                    }
+                }
                 Text("Dias da semana", style = MaterialTheme.typography.labelMedium)
                 WeekdayChipsSelector(
                     selectedDays = selectedDays,
@@ -583,7 +611,7 @@ fun WorkoutExerciseFormDialog(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 150.dp),
+                            .heightIn(max = 160.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         suggestions.forEach { guide ->
@@ -593,13 +621,18 @@ fun WorkoutExerciseFormDialog(
                                     .clickable {
                                         rawName = guide.namePt
                                         selectedSlug = guide.slug
-                                    }
+                                    },
+                                shape = MaterialTheme.shapes.small,
+                                colors = androidx.compose.material3.CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer
+                                )
                             ) {
                                 Text(
                                     text = "${guide.namePt} • ${guide.equipment}",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Medium,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                                 )
                             }
                         }
@@ -629,6 +662,20 @@ fun WorkoutExerciseFormDialog(
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(45, 60, 90, 120).forEach { seconds ->
+                        FilterChip(
+                            selected = restText.trim() == seconds.toString(),
+                            onClick = { restText = seconds.toString() },
+                            label = { Text("${seconds}s") }
+                        )
+                    }
                 }
                 OutlinedTextField(
                     value = notes,

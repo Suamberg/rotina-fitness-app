@@ -106,9 +106,12 @@ class HydrationWidgetProvider : AppWidgetProvider() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
+            val progressPct = ((totalMl.toFloat() / goalMl.coerceAtLeast(1)) * 100f).toInt().coerceIn(0, 100)
             for (widgetId in appWidgetIds) {
                 val views = RemoteViews(context.packageName, R.layout.widget_hydration).apply {
                     setTextViewText(R.id.widget_hydration_value, "$totalMl / $goalMl ml")
+                    setProgressBar(R.id.widget_hydration_progress, 100, progressPct, false)
+                    setOnClickPendingIntent(R.id.widget_hydration_root, openAppPendingIntent)
                     setOnClickPendingIntent(R.id.widget_hydration_title, openAppPendingIntent)
                     setOnClickPendingIntent(R.id.widget_hydration_value, openAppPendingIntent)
                     setOnClickPendingIntent(R.id.widget_hydration_add_btn, addWaterPendingIntent)

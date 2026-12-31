@@ -6,12 +6,21 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import androidx.core.content.IntentCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
@@ -19,7 +28,15 @@ import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Medication
 import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.FitnessCenter
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Medication
+import androidx.compose.material.icons.outlined.WaterDrop
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -30,10 +47,17 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.rotinafitness.app.data.local.AppThemeMode
 import com.rotinafitness.app.ui.AppTab
 import com.rotinafitness.app.ui.MainViewModel
+import com.rotinafitness.app.ui.components.GlobalRestTimerBar
+import com.rotinafitness.app.ui.components.UpdateAppDialog
+import com.rotinafitness.app.ui.screens.AuthDialog
 import com.rotinafitness.app.ui.screens.HydrationScreen
 import com.rotinafitness.app.ui.screens.MedicationScreen
 import com.rotinafitness.app.ui.screens.RoutineScreen
@@ -59,14 +83,28 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         requestNotificationPermissionIfNeeded()
         handleIncomingIntent(intent)
 
         setContent {
-            RotinaFitnessTheme {
+            val preferences by viewModel.preferences.collectAsStateWithLifecycle()
+            val themeMode = AppThemeMode.fromStorageKey(preferences.themeMode)
+            val darkTheme = when (themeMode) {
+                AppThemeMode.SYSTEM -> isSystemInDarkTheme()
+                AppThemeMode.LIGHT -> false
+                AppThemeMode.DARK -> true
+            }
+
+            RotinaFitnessTheme(darkTheme = darkTheme) {
                 val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
+                val medications by viewModel.medications.collectAsStateWithLifecycle()
+                val restTimer by viewModel.restTimer.collectAsStateWithLifecycle()
+                val updateState by viewModel.updateState.collectAsStateWithLifecycle()
                 val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
                 val snackbarHostState = remember { SnackbarHostState() }
+
+                val pendingMedsCount = medications.count { !it.takenToday }
 
                 LaunchedEffect(snackbarMessage) {
                     snackbarMessage?.let { msg ->
@@ -76,38 +114,88 @@ class MainActivity : ComponentActivity() {
                 }
 
                 Scaffold(
+                    containerColor = MaterialTheme.colorScheme.background,
                     snackbarHost = { SnackbarHost(snackbarHostState) },
                     bottomBar = {
-                        NavigationBar {
-                            AppTab.entries.forEach { tab ->
-                                val icon = when (tab) {
-                                    AppTab.TODAY -> Icons.Filled.Home
-                                    AppTab.WORKOUT -> Icons.Filled.FitnessCenter
-                                    AppTab.MEDICATIONS -> Icons.Filled.Medication
-                                    AppTab.HYDRATION -> Icons.Filled.WaterDrop
-                                    AppTab.ROUTINE -> Icons.Filled.CheckCircle
-                                }
-                                NavigationBarItem(
-                                    selected = selectedTab == tab,
-                                    onClick = { viewModel.selectTab(tab) },
-                                    icon = { Icon(icon, contentDescription = tab.label) },
-                                    label = { Text(tab.label) }
+                        Column {
+                            AnimatedVisibility(
+                                visible = restTimer.isRunning && selectedTab != AppTab.WORKOUT,
+                                enter = expandVertically() + fadeIn(),
+                                exit = shrinkVertically() + fadeOut()
+                            ) {
+                                GlobalRestTimerBar(
+                                    restTimer = restTimer,
+                                    onAdjust = viewModel::adjustRestTimer,
+                                    onSkip = viewModel::stopRestTimer,
+                                    onOpenWorkout = { viewModel.selectTab(AppTab.WORKOUT) },
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                 )
+                            }
+                            NavigationBar(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                tonalElevation = 2.dp
+                            ) {
+                                AppTab.entries.forEach { tab ->
+                                    val selected = selectedTab == tab
+                                    val icon = when (tab) {
+                                        AppTab.TODAY -> if (selected) Icons.Filled.Home else Icons.Outlined.Home
+                                        AppTab.WORKOUT -> if (selected) Icons.Filled.FitnessCenter else Icons.Outlined.FitnessCenter
+                                        AppTab.MEDICATIONS -> if (selected) Icons.Filled.Medication else Icons.Outlined.Medication
+                                        AppTab.HYDRATION -> if (selected) Icons.Filled.WaterDrop else Icons.Outlined.WaterDrop
+                                        AppTab.ROUTINE -> if (selected) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle
+                                    }
+                                    NavigationBarItem(
+                                        selected = selected,
+                                        onClick = { viewModel.selectTab(tab) },
+                                        icon = {
+                                            when {
+                                                tab == AppTab.MEDICATIONS && pendingMedsCount > 0 -> {
+                                                    BadgedBox(
+                                                        badge = {
+                                                            Badge { Text(pendingMedsCount.toString()) }
+                                                        }
+                                                    ) {
+                                                        Icon(icon, contentDescription = tab.label)
+                                                    }
+                                                }
+                                                tab == AppTab.TODAY && updateState.isUpdateAvailable -> {
+                                                    BadgedBox(badge = { Badge() }) {
+                                                        Icon(icon, contentDescription = tab.label)
+                                                    }
+                                                }
+                                                else -> Icon(icon, contentDescription = tab.label)
+                                            }
+                                        },
+                                        label = {
+                                            Text(
+                                                text = tab.label,
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
                 ) { innerPadding ->
                     Box(modifier = Modifier.padding(innerPadding)) {
-                        when (selectedTab) {
-                            AppTab.TODAY -> TodayScreen(viewModel)
-                            AppTab.WORKOUT -> WorkoutScreen(viewModel)
-                            AppTab.MEDICATIONS -> MedicationScreen(viewModel)
-                            AppTab.HYDRATION -> HydrationScreen(viewModel)
-                            AppTab.ROUTINE -> RoutineScreen(viewModel)
+                        Crossfade(
+                            targetState = selectedTab,
+                            animationSpec = tween(durationMillis = 180),
+                            label = "tab_crossfade"
+                        ) { tab ->
+                            when (tab) {
+                                AppTab.TODAY -> TodayScreen(viewModel)
+                                AppTab.WORKOUT -> WorkoutScreen(viewModel)
+                                AppTab.MEDICATIONS -> MedicationScreen(viewModel)
+                                AppTab.HYDRATION -> HydrationScreen(viewModel)
+                                AppTab.ROUTINE -> RoutineScreen(viewModel)
+                            }
                         }
                     }
-                    com.rotinafitness.app.ui.screens.AuthDialog(viewModel)
-                    com.rotinafitness.app.ui.components.UpdateAppDialog(viewModel)
+                    AuthDialog(viewModel)
+                    UpdateAppDialog(viewModel)
                 }
             }
         }

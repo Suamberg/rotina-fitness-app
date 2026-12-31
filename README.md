@@ -22,13 +22,13 @@ Aplicativo Android nativo em **Kotlin + Jetpack Compose (Material 3)** com arqui
    - `supabase/functions/parse-workout/index.ts` — Edge Function para parsing remoto de treinos e resolução de código curto.
    - **Room v2 + Tombstones (`pending_deletions`)** + **Supabase Auth** (login/cadastro/Magic Link com armazenamento `AndroidKeyStore`) + **configuração dinâmica da chave Supabase direto no app** + `SupabaseSyncWorker` bidirecional (`WorkManager`).
 
-## Como instalar e atualizar no celular (Release `v1.3.0` com Atualização Interna OTA)
+## Como instalar e atualizar no celular (Release `v1.4.0` — UI/UX Pro Max)
 
-1. Baixe o arquivo `RotinaFitness-v1.3.0.apk` na página de [Releases do GitHub](https://github.com/Suamberg/rotina-fitness-app/releases/tag/v1.3.0).
-2. *(Última vez manual)* Se estiver vindo da `v1.1.0` ou `v1.2.0`, desinstale a versão anterior antes de instalar a `v1.3.0` para adotar a **assinatura permanente** do projeto.
-3. **Daqui em diante**, o app verifica automaticamente novas versões no GitHub ao abrir: basta tocar no banner **Atualizar** na tela **Hoje** (ou em **`⋮` → Atualizar aplicativo**) para baixar com verificação `SHA-256` e instalar por cima, **sem desinstalar e sem perder nenhum dado**.
-4. Conceda permissão de **Notificações** (Android 13+) e, na aba **Remédios**, ative **Alarmes Exatos** (Android 12+).
-5. Opcional: toque no ícone de conta na tela **Hoje** e cole a `Publishable / Anon Key` do Supabase (`https://hqysrfrzughzxrnpvfms.supabase.co`) para ativar login, sincronização em nuvem e códigos `PT-XXXX`.
+1. **Já está na `v1.3.0`?** Abra o app → tela **Hoje** → toque em **Atualizar** no banner (ou em **`⋮` → Atualizar aplicativo**). A atualização baixa com verificação `SHA-256` e instala por cima, **sem desinstalar e sem perder nenhum dado**.
+2. **Primeira instalação?** Baixe o arquivo `RotinaFitness-v1.4.0.apk` na página de [Releases do GitHub](https://github.com/Suamberg/rotina-fitness-app/releases/tag/v1.4.0).
+3. Conceda permissão de **Notificações** (Android 13+) e, na aba **Remédios**, ative **Alarmes Exatos** (Android 12+).
+4. Opcional: toque no ícone de conta na tela **Hoje** e cole a `Publishable / Anon Key` do Supabase (`https://hqysrfrzughzxrnpvfms.supabase.co`) para ativar login, sincronização em nuvem e códigos `PT-XXXX`.
+5. **Tema visual**: toque no ícone de tema no topo da tela **Hoje** para alternar entre **Automático**, **Claro** e **Escuro**.
 
 ## Como usar no Antigravity IDE e conectar o MCP do Supabase
 

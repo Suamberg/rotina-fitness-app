@@ -58,6 +58,12 @@ Este arquivo orienta automaticamente qualquer nova sessão aberta no projeto **R
 - [x] **UI no App (`UpdateAppDialog` + Banner na `TodayScreen`)**: checagem silenciosa ao abrir o app, card de destaque quando houver nova versão, menu **`⋮` → Atualizar aplicativo**, permissão `REQUEST_INSTALL_PACKAGES` guiada com retomada automática no `ON_RESUME` e botão **Reinstalar APK atual**.
 - [x] **Testes & Build `v1.3.0` (`versionCode = 4`)**: `AppUpdaterTest.kt` + build `assembleRelease` e `assembleDebug` assinados.
 
+## Fase 9 (Concluída — Revisão Completa UI/UX Pro Max `v1.4.0`)
+- [x] **Design System 3 Camadas (`Theme.kt` + `ProMaxComponents.kt`)**: tokens semânticos estendidos (`water`, `success`, `streak`), escalas completas de tipografia (numerais tabulares) e formas, edge-to-edge com ícones de barra de status/navegação sincronizados e seletor de tema persistido (`Automático / Claro / Escuro`).
+- [x] **Navegação & Micro-interações (`MainActivity.kt`)**: ícones `Filled`/`Outlined`, `BadgedBox` (doses pendentes e aviso de atualização), `Crossfade` entre abas e `GlobalRestTimerBar` persistente acima da barra inferior quando o cronômetro está rodando em outra aba.
+- [x] **Telas Renovadas**: Command Center na `TodayScreen` (anel de progresso diário, saudação, sync pill, listas ordenadas), ergonomia de uma mão na `WorkoutScreen` (steppers `-2,5/+2,5 kg` e `-1/+1 rep`, bolinhas de séries, menus `⋮`, catálogo `LazyColumn`, guia numerado), medidor circular + gráfico vertical 7 dias na `HydrationScreen`, adesão/FAB estendido/empty states em `MedicationScreen` e `RoutineScreen`.
+- [x] **Formulários, Auth e Widget**: presets rápidos de horário/descanso em `CrudDialogs.kt`, alternância de visibilidade de senha/chave em `AuthDialog.kt`, widget de água arredondado com barra de progresso (`widget_hydration.xml`), e testes unitários em `UiFormattingAndMetricsTest.kt`.
+
 ## Próximas Evoluções Sugeridas (Backlog)
 - Configurar Redirect URL `rotinafitness://auth/callback` no painel Authentication > URL Configuration do Supabase para habilitar o retorno direto de Magic Links em dispositivos reais.
 - Re-executar `supabase/seed.sql` no projeto Supabase (`hqysrfrzughzxrnpvfms`) via MCP/SQL Editor para sincronizar os 8 novos exercícios (passando de 16 para 24 na nuvem).
