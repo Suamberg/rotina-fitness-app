@@ -10,6 +10,7 @@ import com.rotinafitness.app.notifications.ExactMedicationAlarmScheduler
 import com.rotinafitness.app.notifications.HydrationReminderWorker
 import com.rotinafitness.app.notifications.RestTimerNotifier
 import com.rotinafitness.app.notifications.SupabaseSyncWorker
+import com.rotinafitness.app.update.AppUpdateManager
 import com.rotinafitness.app.widget.HydrationWidgetProvider
 
 class AppContainer(context: Context) {
@@ -20,6 +21,7 @@ class AppContainer(context: Context) {
     private val supabaseClient = SupabaseRestClient()
     private val alarmScheduler = ExactMedicationAlarmScheduler(appContext)
     val restTimerNotifier = RestTimerNotifier(appContext)
+    val appUpdateManager = AppUpdateManager(appContext)
 
     val repository: FitnessRepository = FitnessRepository(
         dao = database.appDao(),

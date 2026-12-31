@@ -49,7 +49,8 @@ class MainActivity : ComponentActivity() {
             repository = app.container.repository,
             onRestTimerFinished = { exerciseName ->
                 app.container.restTimerNotifier.notifyRestFinished(exerciseName)
-            }
+            },
+            appUpdateManager = app.container.appUpdateManager
         )
     }
 
@@ -106,6 +107,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     com.rotinafitness.app.ui.screens.AuthDialog(viewModel)
+                    com.rotinafitness.app.ui.components.UpdateAppDialog(viewModel)
                 }
             }
         }

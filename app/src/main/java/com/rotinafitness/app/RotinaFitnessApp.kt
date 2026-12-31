@@ -19,6 +19,7 @@ class RotinaFitnessApp : Application() {
         container = AppContainer(this)
         container.schedulePeriodicSync()
         appScope.launch {
+            container.appUpdateManager.cleanupCachedApks()
             container.repository.ensureSeeded()
             container.schedulePeriodicSync()
         }

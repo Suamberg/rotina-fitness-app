@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Medication
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.AssistChip
@@ -68,6 +69,7 @@ fun TodayScreen(viewModel: MainViewModel) {
     val totalWaterMl by viewModel.totalWaterMl.collectAsStateWithLifecycle()
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val syncStatus by viewModel.syncStatus.collectAsStateWithLifecycle()
+    val updateState by viewModel.updateState.collectAsStateWithLifecycle()
 
     var showTopMenu by remember { mutableStateOf(false) }
     var showConfirmResetAll by remember { mutableStateOf(false) }
@@ -152,6 +154,14 @@ fun TodayScreen(viewModel: MainViewModel) {
                         onDismissRequest = { showTopMenu = false }
                     ) {
                         DropdownMenuItem(
+                            text = { Text("Atualizar aplicativo (v${updateState.installedVersion})") },
+                            leadingIcon = { Icon(Icons.Filled.SystemUpdate, contentDescription = null) },
+                            onClick = {
+                                showTopMenu = false
+                                viewModel.openUpdateDialog()
+                            }
+                        )
+                        DropdownMenuItem(
                             text = { Text("Excluir todos os dados") },
                             leadingIcon = { Icon(Icons.Filled.DeleteSweep, contentDescription = null) },
                             onClick = {
@@ -168,6 +178,44 @@ fun TodayScreen(viewModel: MainViewModel) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.clickable { viewModel.openAuthDialog() }
             )
+        }
+
+        if (updateState.isUpdateAvailable && updateState.latestRelease != null) {
+            item {
+                val rel = updateState.latestRelease!!
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.SystemUpdate,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.tertiary
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Nova atualização (${rel.tagName})",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Baixe e instale direto pelo app.",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                        Button(onClick = { viewModel.openUpdateDialog() }) {
+                            Text("Atualizar")
+                        }
+                    }
+                }
+            }
         }
 
         // Card Água

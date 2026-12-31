@@ -28,6 +28,16 @@ fun readConfig(key: String, defaultValue: String = ""): String {
         .replace("\"", "\\\"")
 }
 
+val signingKeystorePath = readConfig("ANDROID_KEYSTORE_PATH")
+val signingKeystorePassword = readConfig("ANDROID_KEYSTORE_PASSWORD")
+val signingKeyAlias = readConfig("ANDROID_KEY_ALIAS")
+val signingKeyPassword = readConfig("ANDROID_KEY_PASSWORD")
+val hasConsistentSigning = signingKeystorePath.isNotEmpty() &&
+    file(signingKeystorePath).exists() &&
+    signingKeystorePassword.isNotEmpty() &&
+    signingKeyAlias.isNotEmpty() &&
+    signingKeyPassword.isNotEmpty()
+
 android {
     namespace = "com.rotinafitness.app"
     compileSdk = 35
@@ -36,8 +46,8 @@ android {
         applicationId = "com.rotinafitness.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 4
+        versionName = "1.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -47,11 +57,37 @@ android {
             "\"${readConfig("SUPABASE_URL", "https://hqysrfrzughzxrnpvfms.supabase.co")}\""
         )
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"${readConfig("SUPABASE_ANON_KEY")}\"")
+        buildConfigField(
+            "String",
+            "GITHUB_REPO",
+            "\"${readConfig("GITHUB_REPO", "Suamberg/rotina-fitness-app")}\""
+        )
+    }
+
+    signingConfigs {
+        if (hasConsistentSigning) {
+            create("consistentRelease") {
+                storeFile = file(signingKeystorePath)
+                storePassword = signingKeystorePassword
+                keyAlias = signingKeyAlias
+                keyPassword = signingKeyPassword
+            }
+        }
     }
 
     buildTypes {
+        debug {
+            if (hasConsistentSigning) {
+                signingConfig = signingConfigs.getByName("consistentRelease")
+            }
+        }
         release {
             isMinifyEnabled = false
+            signingConfig = if (hasConsistentSigning) {
+                signingConfigs.getByName("consistentRelease")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

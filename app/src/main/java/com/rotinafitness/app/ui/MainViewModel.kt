@@ -1,8 +1,10 @@
 package com.rotinafitness.app.ui
 
+import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.rotinafitness.app.BuildConfig
 import com.rotinafitness.app.data.local.UserPreferences
 import com.rotinafitness.app.data.repository.FitnessRepository
 import com.rotinafitness.app.domain.calculator.FitnessCalculators
@@ -16,6 +18,9 @@ import com.rotinafitness.app.domain.model.RoutineTodayItem
 import com.rotinafitness.app.domain.model.SyncStatus
 import com.rotinafitness.app.domain.model.WaterLogItem
 import com.rotinafitness.app.domain.model.WorkoutImportPayload
+import com.rotinafitness.app.update.AppUpdateManager
+import com.rotinafitness.app.update.ReleaseUpdateInfo
+import com.rotinafitness.app.update.VersionComparator
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,6 +32,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.io.File
 
 enum class AppTab(val label: String) {
     TODAY("Hoje"),
@@ -78,9 +84,25 @@ data class RestTimerState(
     val exerciseName: String = ""
 )
 
+data class AppUpdateUiState(
+    val isDialogVisible: Boolean = false,
+    val installedVersion: String = BuildConfig.VERSION_NAME,
+    val installedVersionCode: Int = BuildConfig.VERSION_CODE,
+    val isChecking: Boolean = false,
+    val latestRelease: ReleaseUpdateInfo? = null,
+    val isUpdateAvailable: Boolean = false,
+    val isDownloading: Boolean = false,
+    val downloadedBytes: Long = 0L,
+    val totalBytes: Long = 0L,
+    val readyToInstallFile: File? = null,
+    val awaitingInstallPermission: Boolean = false,
+    val errorMessage: String? = null
+)
+
 class MainViewModel(
     private val repository: FitnessRepository,
-    private val onRestTimerFinished: (String) -> Unit = {}
+    private val onRestTimerFinished: (String) -> Unit = {},
+    private val appUpdateManager: AppUpdateManager? = null
 ) : ViewModel() {
 
     private val shareJson = Json {
@@ -139,6 +161,9 @@ class MainViewModel(
     private val _syncStatus = MutableStateFlow(SyncStatus())
     val syncStatus: StateFlow<SyncStatus> = _syncStatus.asStateFlow()
 
+    private val _updateState = MutableStateFlow(AppUpdateUiState())
+    val updateState: StateFlow<AppUpdateUiState> = _updateState.asStateFlow()
+
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
 
@@ -154,6 +179,7 @@ class MainViewModel(
                 _syncStatus.value = repository.getSyncStatus()
             }
         }
+        checkForAppUpdate(silent = true)
     }
 
     fun selectTab(tab: AppTab) {
@@ -947,13 +973,129 @@ class MainViewModel(
         }
     }
 
+    // ---------- IN-APP UPDATE (OTA) ----------
+    fun openUpdateDialog() {
+        _updateState.update { it.copy(isDialogVisible = true, errorMessage = null) }
+        if (_updateState.value.latestRelease == null && !_updateState.value.isChecking) {
+            checkForAppUpdate(silent = false)
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        if (_updateState.value.isDownloading) return
+        _updateState.update { it.copy(isDialogVisible = false, errorMessage = null) }
+    }
+
+    fun checkForAppUpdate(silent: Boolean = false) {
+        val manager = appUpdateManager ?: return
+        viewModelScope.launch {
+            _updateState.update {
+                it.copy(isChecking = true, errorMessage = if (silent) it.errorMessage else null)
+            }
+            manager.checkLatestRelease()
+                .onSuccess { release ->
+                    val available = VersionComparator.isRemoteNewer(BuildConfig.VERSION_NAME, release.tagName)
+                    _updateState.update {
+                        it.copy(
+                            isChecking = false,
+                            latestRelease = release,
+                            isUpdateAvailable = available,
+                            errorMessage = null
+                        )
+                    }
+                    if (!silent && !available) {
+                        _snackbarMessage.value = "Você já está na versão mais recente (v${BuildConfig.VERSION_NAME})."
+                    }
+                }
+                .onFailure { err ->
+                    _updateState.update {
+                        it.copy(
+                            isChecking = false,
+                            errorMessage = if (silent) null else (err.message ?: "Erro ao verificar atualizações.")
+                        )
+                    }
+                }
+        }
+    }
+
+    fun downloadAndInstallUpdate() {
+        val manager = appUpdateManager ?: return
+        val release = _updateState.value.latestRelease ?: return
+        if (_updateState.value.isDownloading) return
+
+        viewModelScope.launch {
+            _updateState.update {
+                it.copy(
+                    isDownloading = true,
+                    downloadedBytes = 0L,
+                    totalBytes = release.apkSizeBytes,
+                    readyToInstallFile = null,
+                    awaitingInstallPermission = false,
+                    errorMessage = null
+                )
+            }
+            manager.downloadApk(release) { downloaded, total ->
+                _updateState.update {
+                    it.copy(downloadedBytes = downloaded, totalBytes = total)
+                }
+            }.onSuccess { apkFile ->
+                _updateState.update {
+                    it.copy(isDownloading = false, readyToInstallFile = apkFile)
+                }
+                if (manager.canRequestPackageInstalls()) {
+                    launchInstaller(manager, apkFile)
+                } else {
+                    _updateState.update { it.copy(awaitingInstallPermission = true) }
+                }
+            }.onFailure { err ->
+                _updateState.update {
+                    it.copy(
+                        isDownloading = false,
+                        errorMessage = err.message ?: "Erro ao baixar a atualização."
+                    )
+                }
+            }
+        }
+    }
+
+    fun buildManageUnknownSourcesIntent(): Intent? =
+        appUpdateManager?.buildManageUnknownSourcesIntent()
+
+    fun onInstallPermissionResultOrResume() {
+        val manager = appUpdateManager ?: return
+        val apkFile = _updateState.value.readyToInstallFile ?: return
+        if (_updateState.value.awaitingInstallPermission && manager.canRequestPackageInstalls()) {
+            _updateState.update { it.copy(awaitingInstallPermission = false) }
+            launchInstaller(manager, apkFile)
+        }
+    }
+
+    fun triggerInstallReadyApk() {
+        val manager = appUpdateManager ?: return
+        val apkFile = _updateState.value.readyToInstallFile ?: return
+        if (!manager.canRequestPackageInstalls()) {
+            _updateState.update { it.copy(awaitingInstallPermission = true) }
+            return
+        }
+        launchInstaller(manager, apkFile)
+    }
+
+    private fun launchInstaller(manager: AppUpdateManager, apkFile: File) {
+        manager.launchApkInstaller(apkFile).onFailure { err ->
+            _updateState.update {
+                it.copy(errorMessage = err.message ?: "Não foi possível abrir o instalador do Android.")
+            }
+        }
+    }
+
     class Factory(
         private val repository: FitnessRepository,
-        private val onRestTimerFinished: (String) -> Unit = {}
+        private val onRestTimerFinished: (String) -> Unit = {},
+        private val appUpdateManager: AppUpdateManager? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return MainViewModel(repository, onRestTimerFinished) as T
+            return MainViewModel(repository, onRestTimerFinished, appUpdateManager) as T
         }
     }
 }

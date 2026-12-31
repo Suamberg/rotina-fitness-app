@@ -52,6 +52,12 @@ Este arquivo orienta automaticamente qualquer nova sessão aberta no projeto **R
 - [x] **Sincronização Segura nas 9 Tabelas**: filtro de `pending_deletions` + checagem de FK pai no `PULL` (`workout_days` e `workout_day_exercises`).
 - [x] **Release `v1.2.0` (`versionCode = 3`)**: diálogos reutilizáveis em `CrudDialogs.kt`, novos testes em `CrudAndTombstoneTest.kt` e publicação automática no GitHub Releases.
 
+## Fase 8 (Concluída — Atualizador Interno OTA & Assinatura Permanente `v1.3.0`)
+- [x] **Assinatura Permanente no CI (`consistentRelease`)**: keystore PKCS12 armazenada nos segredos criptografados do repositório (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) e aplicada tanto em `release` quanto em `debug` no GitHub Actions.
+- [x] **Motor de Atualização OTA (`AppUpdateManager.kt`)**: consulta `releases/latest` no GitHub, compara versões semver (`VersionComparator`), baixa o APK com streaming e barra de progresso em tempo real, valida assinatura mágica ZIP/APK e hash `SHA-256` e abre o instalador nativo via `FileProvider`.
+- [x] **UI no App (`UpdateAppDialog` + Banner na `TodayScreen`)**: checagem silenciosa ao abrir o app, card de destaque quando houver nova versão, menu **`⋮` → Atualizar aplicativo**, permissão `REQUEST_INSTALL_PACKAGES` guiada com retomada automática no `ON_RESUME` e botão **Reinstalar APK atual**.
+- [x] **Testes & Build `v1.3.0` (`versionCode = 4`)**: `AppUpdaterTest.kt` + build `assembleRelease` e `assembleDebug` assinados.
+
 ## Próximas Evoluções Sugeridas (Backlog)
 - Configurar Redirect URL `rotinafitness://auth/callback` no painel Authentication > URL Configuration do Supabase para habilitar o retorno direto de Magic Links em dispositivos reais.
 - Re-executar `supabase/seed.sql` no projeto Supabase (`hqysrfrzughzxrnpvfms`) via MCP/SQL Editor para sincronizar os 8 novos exercícios (passando de 16 para 24 na nuvem).
