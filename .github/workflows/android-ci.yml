@@ -72,16 +72,19 @@ jobs:
           cat <<'EOF' > /tmp/release_notes.md
           ### Novidades para teste no celular Android
 
-          - **Hardening para Android 12–15**: widget nativo `HydrationWidgetProvider` e `BootCompletedReceiver` exportados; reagendamento automático de alarmes após atualizar o APK (`MY_PACKAGE_REPLACED`).
-          - **Compartilhamento direto de arquivos (`.txt` / `.json`)** do WhatsApp para o app via `Intent.EXTRA_STREAM`.
-          - **Alarmes Exatos & Teste Rápido**: aviso/atalho para permitir alarmes exatos no Android 12+, cancelamento automático ao arquivar remédio, toque na notificação abrindo o app e botão **Testar Alarme (5s)**.
-          - **Vibração e notificação de fim de descanso** (`RestTimerNotifier`) ao finalizar o cronômetro entre séries.
-          - **Configuração dinâmica do Supabase no próprio celular**: cole a `Publishable / Anon Key` na tela de conta (armazenada com criptografia AES-256-GCM no `AndroidKeyStore`) para ativar nuvem, login e códigos `PT-XXXX` sem recompilar o APK.
+          - **Edição completa em todas as abas**: edite fichas de treino (incluindo criação manual), divisões (`Treino A/B/C`), exercícios da divisão, itens do catálogo, remédios (com estoque e alerta mínimo), hábitos (com seleção de dias `Seg..Dom`), registros de água e meta/horários personalizados.
+          - **Exclusão individual e em lote (`Excluir todos` / `Limpar`) com confirmação**:
+            - Menu `⋮` no topo da tela **Hoje** com **Excluir todos os dados**, além de ações **Editar** / **Excluir** em cada card de remédio e hábito.
+            - **Treino**: excluir ficha, divisão, exercício, **Limpar exercícios** da divisão e **Zerar hoje** nas séries.
+            - **Catálogo**: editar/excluir exercício, **Excluir todos** e **Restaurar padrão (24)**.
+            - **Remédios & Rotina**: **Excluir todos** (cancelando alarmes) e **Excluir** individual.
+            - **Água**: botão **+ Outro**, **Limpar hoje** e **Limpar tudo**.
+          - **Sem ressurreição de dados**: seed inicial idempotente (`initialSeedCompleted`) e tombstones nas 9 tabelas com checagem de chaves estrangeiras no `PULL` do Supabase.
 
           ### Como instalar no Android
           1. Baixe o arquivo `.apk` abaixo diretamente no celular.
-          2. Abra o arquivo baixado e autorize a instalação a partir do navegador/gerenciador de arquivos.
-          3. Conceda permissão de **Notificações** (Android 13+) e, na aba **Remédios**, ative **Alarmes Exatos** (Android 12+) e toque em **Testar Alarme (5s)**.
+          2. Abra o arquivo baixado e autorize a instalação a partir do navegador/gerenciador de arquivos. *(Se o Android avisar conflito de assinatura com a `v1.1.0`, desinstale a versão anterior antes de instalar esta.)*
+          3. Conceda permissão de **Notificações** (Android 13+) e, na aba **Remédios**, ative **Alarmes Exatos** (Android 12+).
           4. *(Opcional)* Toque no ícone de conta na tela **Hoje** e cole a `Publishable / Anon Key` do projeto `hqysrfrzughzxrnpvfms` para conectar à nuvem.
           EOF
           APK_FILE="RotinaFitness-${GITHUB_REF_NAME}.apk"

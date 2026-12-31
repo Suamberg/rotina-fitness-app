@@ -1,5 +1,6 @@
 package com.rotinafitness.app.ui.screens
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,8 +12,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.AssistChip
@@ -27,14 +32,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.rotinafitness.app.domain.model.WaterLogItem
 import com.rotinafitness.app.ui.MainViewModel
+import com.rotinafitness.app.ui.components.ConfirmDeleteDialog
+import com.rotinafitness.app.ui.components.WaterGoalAndWindowDialog
+import com.rotinafitness.app.ui.components.WaterLogFormDialog
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -47,9 +60,17 @@ fun HydrationScreen(viewModel: MainViewModel) {
     val streakDays by viewModel.waterStreakDays.collectAsStateWithLifecycle()
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
 
+    var showAddCustomDialog by remember { mutableStateOf(false) }
+    var logToEdit by remember { mutableStateOf<WaterLogItem?>(null) }
+    var logToDelete by remember { mutableStateOf<WaterLogItem?>(null) }
+    var showGoalDialog by remember { mutableStateOf(false) }
+    var showClearTodayConfirm by remember { mutableStateOf(false) }
+    var showClearAllConfirm by remember { mutableStateOf(false) }
+
     val progress = (totalWaterMl.toFloat() / prefs.dailyWaterGoalMl.coerceAtLeast(1)).coerceIn(0f, 1f)
     val percent = (progress * 100).toInt()
     val timeFormatter = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault())
+    val hasAnyWeeklyHistory = weeklySummary.any { it.totalMl > 0 }
 
     LazyColumn(
         modifier = Modifier
@@ -106,17 +127,24 @@ fun HydrationScreen(viewModel: MainViewModel) {
         item {
             Text("Adicionar rápido", style = MaterialTheme.typography.titleMedium)
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Button(onClick = { viewModel.addWater(200, "Copo") }, modifier = Modifier.weight(1f)) {
+                Button(onClick = { viewModel.addWater(200, "Copo") }) {
                     Text("+200 ml")
                 }
-                FilledTonalButton(onClick = { viewModel.addWater(300, "Caneca") }, modifier = Modifier.weight(1f)) {
+                FilledTonalButton(onClick = { viewModel.addWater(300, "Caneca") }) {
                     Text("+300 ml")
                 }
-                OutlinedButton(onClick = { viewModel.addWater(500, "Garrafa") }, modifier = Modifier.weight(1f)) {
+                OutlinedButton(onClick = { viewModel.addWater(500, "Garrafa") }) {
                     Text("+500 ml")
+                }
+                FilledTonalButton(onClick = { showAddCustomDialog = true }) {
+                    Icon(Icons.Filled.Add, contentDescription = null)
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Outro")
                 }
             }
         }
@@ -181,12 +209,20 @@ fun HydrationScreen(viewModel: MainViewModel) {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                        IconButton(onClick = { showGoalDialog = true }) {
+                            Icon(Icons.Filled.Edit, contentDescription = "Editar meta e horários")
+                        }
                         Switch(
                             checked = prefs.waterRemindersEnabled,
                             onCheckedChange = viewModel::toggleWaterReminders
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         listOf(2000, 2500, 3000, 3500).forEach { goal ->
                             if (prefs.dailyWaterGoalMl == goal) {
                                 Button(onClick = { viewModel.updateWaterGoal(goal) }) { Text("${goal / 1000.0}L") }
@@ -194,13 +230,49 @@ fun HydrationScreen(viewModel: MainViewModel) {
                                 OutlinedButton(onClick = { viewModel.updateWaterGoal(goal) }) { Text("${goal / 1000.0}L") }
                             }
                         }
+                        OutlinedButton(onClick = { showGoalDialog = true }) {
+                            Text("Personalizar")
+                        }
                     }
                 }
             }
         }
 
         item {
-            Text("Registros de hoje (${waterLogs.size})", style = MaterialTheme.typography.titleMedium)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Registros de hoje (${waterLogs.size})", style = MaterialTheme.typography.titleMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (waterLogs.isNotEmpty()) {
+                        TextButton(onClick = { showClearTodayConfirm = true }) {
+                            Text("Limpar hoje")
+                        }
+                    }
+                    if (hasAnyWeeklyHistory || waterLogs.isNotEmpty()) {
+                        TextButton(onClick = { showClearAllConfirm = true }) {
+                            Icon(Icons.Filled.DeleteSweep, contentDescription = null)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Limpar tudo")
+                        }
+                    }
+                }
+            }
+        }
+
+        if (waterLogs.isEmpty()) {
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = "Nenhum registro de água hoje.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+            }
         }
 
         items(waterLogs, key = { it.id }) { log ->
@@ -208,7 +280,7 @@ fun HydrationScreen(viewModel: MainViewModel) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
@@ -219,13 +291,76 @@ fun HydrationScreen(viewModel: MainViewModel) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    IconButton(onClick = { viewModel.deleteWater(log.id) }) {
-                        Icon(Icons.Filled.Delete, contentDescription = "Remover registro")
+                    IconButton(onClick = { logToEdit = log }) {
+                        Icon(Icons.Filled.Edit, contentDescription = "Editar registro")
+                    }
+                    IconButton(onClick = { logToDelete = log }) {
+                        Icon(
+                            Icons.Filled.Delete,
+                            contentDescription = "Remover registro",
+                            tint = MaterialTheme.colorScheme.error
+                        )
                     }
                 }
             }
         }
 
         item { Spacer(modifier = Modifier.height(16.dp)) }
+    }
+
+    if (showAddCustomDialog) {
+        WaterLogFormDialog(
+            onDismiss = { showAddCustomDialog = false },
+            onSave = { ml, beverage -> viewModel.addWater(ml, beverage) }
+        )
+    }
+
+    logToEdit?.let { log ->
+        WaterLogFormDialog(
+            existing = log,
+            onDismiss = { logToEdit = null },
+            onSave = { ml, beverage -> viewModel.updateWater(log.id, ml, beverage) }
+        )
+    }
+
+    logToDelete?.let { log ->
+        ConfirmDeleteDialog(
+            title = "Excluir registro?",
+            message = "Remover ${log.amountMl} ml (${log.beverageType}) do histórico?",
+            onDismiss = { logToDelete = null },
+            onConfirm = { viewModel.deleteWater(log.id) }
+        )
+    }
+
+    if (showGoalDialog) {
+        WaterGoalAndWindowDialog(
+            currentGoalMl = prefs.dailyWaterGoalMl,
+            currentWakeHour = prefs.wakeHour,
+            currentSleepHour = prefs.sleepHour,
+            onDismiss = { showGoalDialog = false },
+            onSave = { goal, wake, sleep ->
+                viewModel.updateWaterGoalAndWindow(goal, wake, sleep)
+            }
+        )
+    }
+
+    if (showClearTodayConfirm) {
+        ConfirmDeleteDialog(
+            title = "Limpar registros de hoje?",
+            message = "Todos os ${waterLogs.size} registro(s) de água de hoje serão removidos.",
+            confirmLabel = "Limpar hoje",
+            onDismiss = { showClearTodayConfirm = false },
+            onConfirm = { viewModel.clearTodayWater() }
+        )
+    }
+
+    if (showClearAllConfirm) {
+        ConfirmDeleteDialog(
+            title = "Excluir todo o histórico de água?",
+            message = "Todos os registros de água de hoje e dos dias anteriores serão excluídos permanentemente.",
+            confirmLabel = "Excluir tudo",
+            onDismiss = { showClearAllConfirm = false },
+            onConfirm = { viewModel.clearAllWater() }
+        )
     }
 }

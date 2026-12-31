@@ -20,7 +20,8 @@ data class UserPreferences(
     val sleepHour: Int = 22,
     val waterRemindersEnabled: Boolean = true,
     val lastSyncIso: String? = null,
-    val lastSyncUserId: String? = null
+    val lastSyncUserId: String? = null,
+    val initialSeedCompleted: Boolean = false
 )
 
 class UserPreferencesStore(private val context: Context) {
@@ -32,6 +33,7 @@ class UserPreferencesStore(private val context: Context) {
         val WATER_REMINDERS_ENABLED = booleanPreferencesKey("water_reminders_enabled")
         val LAST_SYNC_ISO = stringPreferencesKey("last_sync_iso")
         val LAST_SYNC_USER_ID = stringPreferencesKey("last_sync_user_id")
+        val INITIAL_SEED_COMPLETED = booleanPreferencesKey("initial_seed_completed")
     }
 
     val preferences: Flow<UserPreferences> = context.userPreferencesDataStore.data.map { prefs ->
@@ -41,7 +43,8 @@ class UserPreferencesStore(private val context: Context) {
             sleepHour = prefs[Keys.SLEEP_HOUR] ?: 22,
             waterRemindersEnabled = prefs[Keys.WATER_REMINDERS_ENABLED] ?: true,
             lastSyncIso = prefs[Keys.LAST_SYNC_ISO],
-            lastSyncUserId = prefs[Keys.LAST_SYNC_USER_ID]
+            lastSyncUserId = prefs[Keys.LAST_SYNC_USER_ID],
+            initialSeedCompleted = prefs[Keys.INITIAL_SEED_COMPLETED] ?: false
         )
     }
 
@@ -77,6 +80,12 @@ class UserPreferencesStore(private val context: Context) {
         context.userPreferencesDataStore.edit { prefs ->
             prefs.remove(Keys.LAST_SYNC_ISO)
             prefs.remove(Keys.LAST_SYNC_USER_ID)
+        }
+    }
+
+    suspend fun setInitialSeedCompleted(completed: Boolean = true) {
+        context.userPreferencesDataStore.edit { prefs ->
+            prefs[Keys.INITIAL_SEED_COMPLETED] = completed
         }
     }
 }

@@ -319,9 +319,34 @@ class MainViewModel(
         }
     }
 
+    fun updateWater(id: String, amountMl: Int, beverageType: String) {
+        viewModelScope.launch {
+            repository.updateWaterLog(id, amountMl, beverageType)
+            _snackbarMessage.value = "Registro atualizado ($amountMl ml — $beverageType)"
+            refreshSyncStatus()
+        }
+    }
+
     fun deleteWater(id: String) {
         viewModelScope.launch {
             repository.removeWaterLog(id)
+            _snackbarMessage.value = "Registro de água removido"
+            refreshSyncStatus()
+        }
+    }
+
+    fun clearTodayWater() {
+        viewModelScope.launch {
+            repository.clearTodayWaterLogs()
+            _snackbarMessage.value = "Registros de água de hoje removidos"
+            refreshSyncStatus()
+        }
+    }
+
+    fun clearAllWater() {
+        viewModelScope.launch {
+            repository.clearAllWaterLogs()
+            _snackbarMessage.value = "Todo o histórico de água foi removido"
             refreshSyncStatus()
         }
     }
@@ -330,6 +355,13 @@ class MainViewModel(
         viewModelScope.launch {
             repository.updateWaterGoal(goalMl)
             _snackbarMessage.value = "Meta diária atualizada para $goalMl ml"
+        }
+    }
+
+    fun updateWaterGoalAndWindow(goalMl: Int, wakeHour: Int, sleepHour: Int) {
+        viewModelScope.launch {
+            repository.updateWaterWindowAndGoal(goalMl, wakeHour, sleepHour)
+            _snackbarMessage.value = "Meta ($goalMl ml) e janela (${wakeHour}h–${sleepHour}h) atualizadas"
         }
     }
 
@@ -358,12 +390,30 @@ class MainViewModel(
         dosage: String,
         instructions: String,
         scheduleTime: String,
-        stockCount: Int
+        stockCount: Int,
+        lowStockThreshold: Int = 5
     ) {
         if (name.isBlank()) return
         viewModelScope.launch {
-            repository.addMedication(name, dosage, instructions, scheduleTime, stockCount)
+            repository.addMedication(name, dosage, instructions, scheduleTime, stockCount, lowStockThreshold)
             _snackbarMessage.value = "Remédio '$name' cadastrado com alarme às $scheduleTime"
+            refreshSyncStatus()
+        }
+    }
+
+    fun updateMedication(
+        id: String,
+        name: String,
+        dosage: String,
+        instructions: String,
+        scheduleTime: String,
+        stockCount: Int,
+        lowStockThreshold: Int
+    ) {
+        if (name.isBlank()) return
+        viewModelScope.launch {
+            repository.updateMedication(id, name, dosage, instructions, scheduleTime, stockCount, lowStockThreshold)
+            _snackbarMessage.value = "Remédio '$name' atualizado!"
             refreshSyncStatus()
         }
     }
@@ -384,6 +434,22 @@ class MainViewModel(
         }
     }
 
+    fun deleteMedication(med: MedicationTodayItem) {
+        viewModelScope.launch {
+            repository.deleteMedication(med.id)
+            _snackbarMessage.value = "Remédio '${med.name}' excluído"
+            refreshSyncStatus()
+        }
+    }
+
+    fun deleteAllMedications() {
+        viewModelScope.launch {
+            repository.deleteAllMedications()
+            _snackbarMessage.value = "Todos os remédios foram excluídos"
+            refreshSyncStatus()
+        }
+    }
+
     fun canScheduleExactAlarms(): Boolean = repository.canScheduleExactAlarms()
 
     fun triggerTestMedicationAlarm() {
@@ -399,11 +465,31 @@ class MainViewModel(
         }
     }
 
-    fun addRoutine(title: String, description: String, reminderTime: String?) {
+    fun addRoutine(
+        title: String,
+        description: String,
+        frequencyDays: List<Int> = listOf(1, 2, 3, 4, 5, 6, 7),
+        reminderTime: String?
+    ) {
         if (title.isBlank()) return
         viewModelScope.launch {
-            repository.addRoutine(title, description, listOf(1, 2, 3, 4, 5, 6, 7), reminderTime)
+            repository.addRoutine(title, description, frequencyDays, reminderTime)
             _snackbarMessage.value = "Hábito '$title' adicionado à rotina"
+            refreshSyncStatus()
+        }
+    }
+
+    fun updateRoutine(
+        id: String,
+        title: String,
+        description: String,
+        frequencyDays: List<Int>,
+        reminderTime: String?
+    ) {
+        if (title.isBlank()) return
+        viewModelScope.launch {
+            repository.updateRoutine(id, title, description, frequencyDays, reminderTime)
+            _snackbarMessage.value = "Hábito '$title' atualizado!"
             refreshSyncStatus()
         }
     }
@@ -416,9 +502,142 @@ class MainViewModel(
         }
     }
 
-    // ---------- CUSTOM EXERCISES & SHARE ----------
+    fun deleteRoutine(routine: RoutineTodayItem) {
+        viewModelScope.launch {
+            repository.deleteRoutine(routine.id)
+            _snackbarMessage.value = "Hábito '${routine.title}' excluído"
+            refreshSyncStatus()
+        }
+    }
+
+    fun deleteAllRoutines() {
+        viewModelScope.launch {
+            repository.deleteAllRoutines()
+            _snackbarMessage.value = "Todos os hábitos foram excluídos"
+            refreshSyncStatus()
+        }
+    }
+
+    // ---------- WORKOUT PLANS, DAYS & EXERCISES CRUD ----------
+    fun createManualPlan(title: String, trainerName: String) {
+        if (title.isBlank()) return
+        viewModelScope.launch {
+            repository.createManualWorkoutPlan(title, trainerName)
+            _selectedDayIndex.value = 0
+            _snackbarMessage.value = "Ficha '$title' criada!"
+            refreshSyncStatus()
+        }
+    }
+
+    fun updateActivePlan(title: String, trainerName: String) {
+        val plan = activePlan.value ?: return
+        if (title.isBlank()) return
+        viewModelScope.launch {
+            repository.updateWorkoutPlan(plan.id, title, trainerName)
+            _snackbarMessage.value = "Ficha atualizada!"
+            refreshSyncStatus()
+        }
+    }
+
+    fun deleteActivePlan() {
+        val plan = activePlan.value ?: return
+        viewModelScope.launch {
+            repository.deleteWorkoutPlan(plan.id)
+            _selectedDayIndex.value = 0
+            _snackbarMessage.value = "Ficha '${plan.title}' excluída"
+            refreshSyncStatus()
+        }
+    }
+
+    fun addWorkoutDay(label: String, name: String, weekdays: List<Int>) {
+        val plan = activePlan.value ?: return
+        viewModelScope.launch {
+            repository.addWorkoutDay(plan.id, label, name, weekdays)
+            _selectedDayIndex.value = plan.days.size
+            _snackbarMessage.value = "Divisão 'Treino $label' adicionada!"
+            refreshSyncStatus()
+        }
+    }
+
+    fun updateWorkoutDay(dayId: String, label: String, name: String, weekdays: List<Int>) {
+        viewModelScope.launch {
+            repository.updateWorkoutDay(dayId, label, name, weekdays)
+            _snackbarMessage.value = "Divisão 'Treino $label' atualizada!"
+            refreshSyncStatus()
+        }
+    }
+
+    fun deleteWorkoutDay(dayId: String, label: String) {
+        viewModelScope.launch {
+            repository.deleteWorkoutDay(dayId)
+            _selectedDayIndex.value = 0
+            _snackbarMessage.value = "Divisão 'Treino $label' excluída"
+            refreshSyncStatus()
+        }
+    }
+
+    fun addExerciseToDay(
+        dayId: String,
+        rawName: String,
+        matchedSlug: String?,
+        sets: Int,
+        reps: String,
+        restSeconds: Int,
+        trainerNotes: String
+    ) {
+        if (rawName.isBlank()) return
+        viewModelScope.launch {
+            repository.addExerciseToWorkoutDay(dayId, rawName, matchedSlug, sets, reps, restSeconds, trainerNotes)
+            _snackbarMessage.value = "Exercício '$rawName' adicionado!"
+            refreshSyncStatus()
+        }
+    }
+
+    fun updateWorkoutExercise(
+        exerciseId: String,
+        rawName: String,
+        matchedSlug: String?,
+        sets: Int,
+        reps: String,
+        restSeconds: Int,
+        trainerNotes: String
+    ) {
+        if (rawName.isBlank()) return
+        viewModelScope.launch {
+            repository.updateWorkoutExercise(exerciseId, rawName, matchedSlug, sets, reps, restSeconds, trainerNotes)
+            _snackbarMessage.value = "Exercício '$rawName' atualizado!"
+            refreshSyncStatus()
+        }
+    }
+
+    fun deleteWorkoutExercise(exerciseId: String, displayName: String) {
+        viewModelScope.launch {
+            repository.deleteWorkoutExercise(exerciseId)
+            _snackbarMessage.value = "Exercício '$displayName' excluído"
+            refreshSyncStatus()
+        }
+    }
+
+    fun clearExercisesInDay(dayId: String, label: String) {
+        viewModelScope.launch {
+            repository.deleteAllExercisesInDay(dayId)
+            _snackbarMessage.value = "Todos os exercícios do Treino $label foram excluídos"
+            refreshSyncStatus()
+        }
+    }
+
+    fun clearTodaySetsForExercise(exerciseId: String, displayName: String) {
+        viewModelScope.launch {
+            repository.clearTodaySetsForExercise(exerciseId)
+            _snackbarMessage.value = "Séries de hoje de '$displayName' zeradas"
+            refreshSyncStatus()
+        }
+    }
+
+    // ---------- CUSTOM EXERCISES & CATALOG ----------
     fun addCustomExercise(
         namePt: String,
+        category: String = "strength",
         equipment: String,
         primaryMuscle: String,
         instructionsText: String
@@ -426,8 +645,54 @@ class MainViewModel(
         if (namePt.isBlank()) return
         viewModelScope.launch {
             val steps = instructionsText.lineSequence().map { it.trim() }.filter { it.isNotBlank() }.toList()
-            val created = repository.addCustomExercise(namePt, equipment, primaryMuscle, steps)
+            val created = repository.addCustomExercise(namePt, category, equipment, primaryMuscle, steps)
             _snackbarMessage.value = "Exercício '${created.namePt}' adicionado ao catálogo!"
+        }
+    }
+
+    fun updateCatalogExercise(
+        slug: String,
+        namePt: String,
+        category: String,
+        equipment: String,
+        primaryMuscle: String,
+        instructionsText: String
+    ) {
+        if (namePt.isBlank()) return
+        viewModelScope.launch {
+            val steps = instructionsText.lineSequence().map { it.trim() }.filter { it.isNotBlank() }.toList()
+            repository.updateCatalogExercise(slug, namePt, category, equipment, primaryMuscle, steps)
+            _snackbarMessage.value = "Exercício '$namePt' atualizado no catálogo!"
+        }
+    }
+
+    fun deleteCatalogExercise(guide: ExerciseGuide) {
+        viewModelScope.launch {
+            repository.deleteCatalogExercise(guide.slug)
+            _snackbarMessage.value = "Exercício '${guide.namePt}' removido do catálogo"
+        }
+    }
+
+    fun deleteAllCatalogExercises() {
+        viewModelScope.launch {
+            repository.deleteAllCatalogExercises()
+            _snackbarMessage.value = "Catálogo de exercícios esvaziado"
+        }
+    }
+
+    fun restoreDefaultCatalog() {
+        viewModelScope.launch {
+            repository.restoreDefaultCatalog()
+            _snackbarMessage.value = "Catálogo padrão (24 exercícios) restaurado!"
+        }
+    }
+
+    fun deleteAllAppData() {
+        viewModelScope.launch {
+            repository.deleteAllUserData()
+            _selectedDayIndex.value = 0
+            _snackbarMessage.value = "Todos os treinos, remédios, hábitos e registros de água foram excluídos"
+            refreshSyncStatus()
         }
     }
 

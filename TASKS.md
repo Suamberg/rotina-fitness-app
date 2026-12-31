@@ -46,6 +46,12 @@ Este arquivo orienta automaticamente qualquer nova sessão aberta no projeto **R
 - [x] **Qualidade & Zero Warnings**: `Icons.AutoMirrored.Filled.Logout` no `AuthDialog`, novos testes unitários em `RuntimeConfigAndMigrationTest` e bump para `v1.1.0` (`versionCode = 2`).
 - [x] **Distribuição Direta no Celular**: GitHub Release `v1.1.0` com `RotinaFitness-v1.1.0.apk` pronto para download direto e instalação.
 
+## Fase 7 (Concluída — Edição, Exclusão Individual e "Excluir Todos" `v1.2.0`)
+- [x] **Seed Inicial Idempotente (`initialSeedCompleted`)**: garante que fichas, remédios, hábitos e exercícios excluídos pelo usuário nunca sejam recriados ao reabrir o app.
+- [x] **CRUD Completo + Exclusão em Lote com Tombstones**: editar, excluir individualmente e excluir todos (com confirmação destrutiva) para Fichas de Treino (incluindo criação manual), Divisões (`Treino A/B/C`), Exercícios da divisão, Séries de hoje, Catálogo (com botão **Restaurar padrão (24)**), Remédios (cancelando alarmes), Hábitos (com dias da semana `Seg..Dom`), Registros de Água (`Limpar hoje` / `Limpar tudo` + volume/bebida personalizados + meta/janela configuráveis) e reset geral na tela **Hoje**.
+- [x] **Sincronização Segura nas 9 Tabelas**: filtro de `pending_deletions` + checagem de FK pai no `PULL` (`workout_days` e `workout_day_exercises`).
+- [x] **Release `v1.2.0` (`versionCode = 3`)**: diálogos reutilizáveis em `CrudDialogs.kt`, novos testes em `CrudAndTombstoneTest.kt` e publicação automática no GitHub Releases.
+
 ## Próximas Evoluções Sugeridas (Backlog)
 - Configurar Redirect URL `rotinafitness://auth/callback` no painel Authentication > URL Configuration do Supabase para habilitar o retorno direto de Magic Links em dispositivos reais.
 - Re-executar `supabase/seed.sql` no projeto Supabase (`hqysrfrzughzxrnpvfms`) via MCP/SQL Editor para sincronizar os 8 novos exercícios (passando de 16 para 24 na nuvem).

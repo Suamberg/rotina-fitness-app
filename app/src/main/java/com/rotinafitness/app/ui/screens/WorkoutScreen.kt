@@ -25,9 +25,13 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileOpen
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Timer
@@ -43,6 +47,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -69,10 +74,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.rotinafitness.app.domain.importer.ExerciseFuzzyMatcher
 import com.rotinafitness.app.domain.model.ExerciseCatalogSeed
 import com.rotinafitness.app.domain.model.ExerciseGuide
+import com.rotinafitness.app.domain.model.WorkoutDayWithExercises
 import com.rotinafitness.app.domain.model.WorkoutExerciseDetail
 import com.rotinafitness.app.ui.ImportDialogState
 import com.rotinafitness.app.ui.MainViewModel
 import com.rotinafitness.app.ui.ShareDialogState
+import com.rotinafitness.app.ui.components.CatalogExerciseFormDialog
+import com.rotinafitness.app.ui.components.ConfirmDeleteDialog
+import com.rotinafitness.app.ui.components.WorkoutDayFormDialog
+import com.rotinafitness.app.ui.components.WorkoutExerciseFormDialog
+import com.rotinafitness.app.ui.components.WorkoutPlanFormDialog
+import com.rotinafitness.app.ui.components.formatWeekdaysSummary
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -89,6 +101,20 @@ fun WorkoutScreen(viewModel: MainViewModel) {
     var guideOnlyFromCatalog by remember { mutableStateOf<ExerciseGuide?>(null) }
     var showCatalogSheet by remember { mutableStateOf(false) }
 
+    var showCreatePlanDialog by remember { mutableStateOf(false) }
+    var showEditPlanDialog by remember { mutableStateOf(false) }
+    var showDeletePlanConfirm by remember { mutableStateOf(false) }
+
+    var showCreateDayDialog by remember { mutableStateOf(false) }
+    var dayToEdit by remember { mutableStateOf<WorkoutDayWithExercises?>(null) }
+    var dayToDelete by remember { mutableStateOf<WorkoutDayWithExercises?>(null) }
+    var dayToClearExercises by remember { mutableStateOf<WorkoutDayWithExercises?>(null) }
+
+    var showAddExerciseDialog by remember { mutableStateOf(false) }
+    var exerciseToEdit by remember { mutableStateOf<WorkoutExerciseDetail?>(null) }
+    var exerciseToDelete by remember { mutableStateOf<WorkoutExerciseDetail?>(null) }
+    var exerciseToClearSets by remember { mutableStateOf<WorkoutExerciseDetail?>(null) }
+
     val days = activePlan?.days.orEmpty()
     val safeIndex = selectedDayIndex.coerceIn(0, (days.size - 1).coerceAtLeast(0))
     val currentDay = days.getOrNull(safeIndex)
@@ -102,15 +128,37 @@ fun WorkoutScreen(viewModel: MainViewModel) {
         item {
             Spacer(modifier = Modifier.height(8.dp))
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = activePlan?.title ?: "Treino",
-                    style = MaterialTheme.typography.headlineSmall
-                )
-                Text(
-                    text = "Personal: ${activePlan?.trainerName ?: "—"} • Origem: ${activePlan?.sourceType ?: "—"}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = activePlan?.title ?: "Treino",
+                            style = MaterialTheme.typography.headlineSmall
+                        )
+                        Text(
+                            text = "Personal: ${activePlan?.trainerName ?: "—"} • Origem: ${activePlan?.sourceType ?: "—"}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (activePlan != null) {
+                        Row {
+                            IconButton(onClick = { showEditPlanDialog = true }) {
+                                Icon(Icons.Filled.Edit, contentDescription = "Editar ficha")
+                            }
+                            IconButton(onClick = { showDeletePlanConfirm = true }) {
+                                Icon(
+                                    Icons.Filled.Delete,
+                                    contentDescription = "Excluir ficha",
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
+                    }
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -121,6 +169,11 @@ fun WorkoutScreen(viewModel: MainViewModel) {
                         Icon(Icons.Filled.FileDownload, contentDescription = null)
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Importar")
+                    }
+                    OutlinedButton(onClick = { showCreatePlanDialog = true }) {
+                        Icon(Icons.Filled.Add, contentDescription = null)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Nova Ficha")
                     }
                     OutlinedButton(
                         onClick = { viewModel.openShareDialog() },
@@ -134,6 +187,32 @@ fun WorkoutScreen(viewModel: MainViewModel) {
                         Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null)
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Catálogo (${catalog.size})")
+                    }
+                }
+            }
+        }
+
+        if (activePlan == null) {
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text("Nenhuma ficha ativa", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Crie sua ficha manualmente do zero ou importe direto do WhatsApp, código curto ou arquivo .txt/.json.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { showCreatePlanDialog = true }, modifier = Modifier.weight(1f)) {
+                                Text("Criar Ficha Manual")
+                            }
+                            OutlinedButton(onClick = { viewModel.openImportDialog(0) }, modifier = Modifier.weight(1f)) {
+                                Text("Importar Ficha")
+                            }
+                        }
                     }
                 }
             }
@@ -170,14 +249,15 @@ fun WorkoutScreen(viewModel: MainViewModel) {
             }
         }
 
-        // Seletor de divisão A / B / C
-        if (days.isNotEmpty()) {
+        // Seletor de divisão A / B / C + ações da divisão
+        if (activePlan != null) {
             item {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     days.forEachIndexed { idx, day ->
                         FilterChip(
@@ -186,12 +266,76 @@ fun WorkoutScreen(viewModel: MainViewModel) {
                             label = { Text("Treino ${day.label}") }
                         )
                     }
+                    AssistChip(
+                        onClick = { showCreateDayDialog = true },
+                        leadingIcon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                        label = { Text("Divisão") }
+                    )
                 }
-                currentDay?.let {
+                currentDay?.let { day ->
                     Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Foco: ${day.name} (${day.exercises.size} exercícios)",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            if (day.weekdays.isNotEmpty()) {
+                                Text(
+                                    text = formatWeekdaysSummary(day.weekdays),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Row {
+                            IconButton(onClick = { dayToEdit = day }) {
+                                Icon(Icons.Filled.Edit, contentDescription = "Editar divisão")
+                            }
+                            IconButton(onClick = { dayToDelete = day }) {
+                                Icon(
+                                    Icons.Filled.Delete,
+                                    contentDescription = "Excluir divisão",
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilledTonalButton(onClick = { showAddExerciseDialog = true }) {
+                            Icon(Icons.Filled.Add, contentDescription = null)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Exercício")
+                        }
+                        if (day.exercises.isNotEmpty()) {
+                            TextButton(onClick = { dayToClearExercises = day }) {
+                                Icon(Icons.Filled.DeleteSweep, contentDescription = null)
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Limpar exercícios")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (currentDay != null && currentDay.exercises.isEmpty()) {
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = "Foco: ${it.name} (${it.exercises.size} exercícios)",
-                        style = MaterialTheme.typography.titleMedium
+                        text = "Nenhum exercício nesta divisão. Toque em '+ Exercício' para adicionar.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(16.dp)
                     )
                 }
             }
@@ -201,9 +345,12 @@ fun WorkoutScreen(viewModel: MainViewModel) {
             WorkoutExerciseCard(
                 item = item,
                 onOpenGuide = { exerciseForGuide = item },
+                onEdit = { exerciseToEdit = item },
+                onDelete = { exerciseToDelete = item },
                 onUndoLastSet = {
                     viewModel.undoLastSet(item.id, item.guide?.namePt ?: item.rawName)
                 },
+                onClearTodaySets = { exerciseToClearSets = item },
                 onLogSet = { weight, reps ->
                     viewModel.logSet(
                         workoutExerciseId = item.id,
@@ -237,9 +384,17 @@ fun WorkoutScreen(viewModel: MainViewModel) {
             ExerciseCatalogSheetContent(
                 catalog = catalog,
                 onSelectGuide = { guideOnlyFromCatalog = it },
-                onCreateCustom = { name, equipment, muscle, steps ->
-                    viewModel.addCustomExercise(name, equipment, muscle, steps)
-                }
+                onCreateCustom = { name, category, equipment, muscle, steps ->
+                    viewModel.addCustomExercise(name, category, equipment, muscle, steps)
+                },
+                onUpdateCustom = { slug, name, category, equipment, muscle, steps ->
+                    viewModel.updateCatalogExercise(slug, name, category, equipment, muscle, steps)
+                },
+                onDeleteCustom = { guide ->
+                    viewModel.deleteCatalogExercise(guide)
+                },
+                onDeleteAll = { viewModel.deleteAllCatalogExercises() },
+                onRestoreDefault = { viewModel.restoreDefaultCatalog() }
             )
         }
     }
@@ -276,16 +431,129 @@ fun WorkoutScreen(viewModel: MainViewModel) {
             )
         }
     }
+
+    if (showCreatePlanDialog) {
+        WorkoutPlanFormDialog(
+            isEdit = false,
+            onDismiss = { showCreatePlanDialog = false },
+            onSave = { title, trainer -> viewModel.createManualPlan(title, trainer) }
+        )
+    }
+
+    if (showEditPlanDialog && activePlan != null) {
+        WorkoutPlanFormDialog(
+            initialTitle = activePlan!!.title,
+            initialTrainer = activePlan!!.trainerName,
+            isEdit = true,
+            onDismiss = { showEditPlanDialog = false },
+            onSave = { title, trainer -> viewModel.updateActivePlan(title, trainer) }
+        )
+    }
+
+    if (showDeletePlanConfirm && activePlan != null) {
+        ConfirmDeleteDialog(
+            title = "Excluir ficha de treino?",
+            message = "A ficha '${activePlan!!.title}', todas as divisões, exercícios e séries registradas nela serão excluídos permanentemente.",
+            onDismiss = { showDeletePlanConfirm = false },
+            onConfirm = { viewModel.deleteActivePlan() }
+        )
+    }
+
+    if (showCreateDayDialog && activePlan != null) {
+        val nextLetter = ('A' + days.size.coerceAtMost(25)).toString()
+        WorkoutDayFormDialog(
+            suggestedLabel = nextLetter,
+            onDismiss = { showCreateDayDialog = false },
+            onSave = { label, name, weekdays ->
+                viewModel.addWorkoutDay(label, name, weekdays)
+            }
+        )
+    }
+
+    dayToEdit?.let { day ->
+        WorkoutDayFormDialog(
+            existing = day,
+            suggestedLabel = day.label,
+            onDismiss = { dayToEdit = null },
+            onSave = { label, name, weekdays ->
+                viewModel.updateWorkoutDay(day.id, label, name, weekdays)
+            }
+        )
+    }
+
+    dayToDelete?.let { day ->
+        ConfirmDeleteDialog(
+            title = "Excluir Treino ${day.label}?",
+            message = "A divisão 'Treino ${day.label} — ${day.name}', seus exercícios e séries serão excluídos permanentemente.",
+            onDismiss = { dayToDelete = null },
+            onConfirm = { viewModel.deleteWorkoutDay(day.id, day.label) }
+        )
+    }
+
+    dayToClearExercises?.let { day ->
+        ConfirmDeleteDialog(
+            title = "Limpar exercícios do Treino ${day.label}?",
+            message = "Todos os ${day.exercises.size} exercícios e séries da divisão '${day.name}' serão excluídos permanentemente.",
+            confirmLabel = "Excluir todos",
+            onDismiss = { dayToClearExercises = null },
+            onConfirm = { viewModel.clearExercisesInDay(day.id, day.label) }
+        )
+    }
+
+    if (showAddExerciseDialog && currentDay != null) {
+        WorkoutExerciseFormDialog(
+            catalog = catalog,
+            onDismiss = { showAddExerciseDialog = false },
+            onSave = { rawName, matchedSlug, sets, reps, restSec, notes ->
+                viewModel.addExerciseToDay(currentDay.id, rawName, matchedSlug, sets, reps, restSec, notes)
+            }
+        )
+    }
+
+    exerciseToEdit?.let { ex ->
+        WorkoutExerciseFormDialog(
+            catalog = catalog,
+            existing = ex,
+            onDismiss = { exerciseToEdit = null },
+            onSave = { rawName, matchedSlug, sets, reps, restSec, notes ->
+                viewModel.updateWorkoutExercise(ex.id, rawName, matchedSlug, sets, reps, restSec, notes)
+            }
+        )
+    }
+
+    exerciseToDelete?.let { ex ->
+        val name = ex.guide?.namePt ?: ex.rawName
+        ConfirmDeleteDialog(
+            title = "Excluir exercício?",
+            message = "O exercício '$name' e seu histórico de séries serão excluídos permanentemente.",
+            onDismiss = { exerciseToDelete = null },
+            onConfirm = { viewModel.deleteWorkoutExercise(ex.id, name) }
+        )
+    }
+
+    exerciseToClearSets?.let { ex ->
+        val name = ex.guide?.namePt ?: ex.rawName
+        ConfirmDeleteDialog(
+            title = "Zerar séries de hoje?",
+            message = "Remover todas as ${ex.completedSetsToday} série(s) registradas hoje para '$name'?",
+            confirmLabel = "Zerar",
+            onDismiss = { exerciseToClearSets = null },
+            onConfirm = { viewModel.clearTodaySetsForExercise(ex.id, name) }
+        )
+    }
 }
 
 @Composable
 private fun WorkoutExerciseCard(
     item: WorkoutExerciseDetail,
     onOpenGuide: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
     onUndoLastSet: () -> Unit,
+    onClearTodaySets: () -> Unit,
     onLogSet: (Double, Int) -> Unit
 ) {
-    val defaultReps = remember(item.id) {
+    val defaultReps = remember(item.id, item.reps) {
         Regex("\\d+").find(item.reps)?.value ?: "10"
     }
     var weightText by remember(item.id, item.lastWeightKg) {
@@ -293,7 +561,7 @@ private fun WorkoutExerciseCard(
             item.lastWeightKg?.let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() } ?: "20"
         )
     }
-    var repsText by remember(item.id) { mutableStateOf(defaultReps) }
+    var repsText by remember(item.id, defaultReps) { mutableStateOf(defaultReps) }
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -321,15 +589,29 @@ private fun WorkoutExerciseCard(
                         )
                     }
                 }
-                Text(
-                    text = "${item.completedSetsToday}/${item.sets}",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = if (item.completedSetsToday >= item.sets) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = "${item.completedSetsToday}/${item.sets}",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = if (item.completedSetsToday >= item.sets) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                    Row {
+                        IconButton(onClick = onEdit) {
+                            Icon(Icons.Filled.Edit, contentDescription = "Editar exercício")
+                        }
+                        IconButton(onClick = onDelete) {
+                            Icon(
+                                Icons.Filled.Delete,
+                                contentDescription = "Excluir exercício",
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
                     }
-                )
+                }
             }
 
             if (item.bestWeightKg != null || item.estimatedOneRmKg != null) {
@@ -401,13 +683,13 @@ private fun WorkoutExerciseCard(
             }
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                OutlinedButton(
-                    onClick = onOpenGuide,
-                    modifier = Modifier.weight(1f)
-                ) {
+                OutlinedButton(onClick = onOpenGuide) {
                     Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null)
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(if (item.guide != null) "Guia e Evolução" else "Detalhes")
@@ -417,6 +699,11 @@ private fun WorkoutExerciseCard(
                         Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = null)
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("Desfazer")
+                    }
+                    TextButton(onClick = onClearTodaySets) {
+                        Icon(Icons.Filled.DeleteSweep, contentDescription = null)
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Zerar hoje")
                     }
                 }
             }
@@ -548,11 +835,18 @@ private fun GuideBody(guide: ExerciseGuide) {
 private fun ExerciseCatalogSheetContent(
     catalog: List<ExerciseGuide>,
     onSelectGuide: (ExerciseGuide) -> Unit,
-    onCreateCustom: (String, String, String, String) -> Unit
+    onCreateCustom: (String, String, String, String, String) -> Unit,
+    onUpdateCustom: (String, String, String, String, String, String) -> Unit,
+    onDeleteCustom: (ExerciseGuide) -> Unit,
+    onDeleteAll: () -> Unit,
+    onRestoreDefault: () -> Unit
 ) {
     var query by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("all") }
     var showCreateDialog by remember { mutableStateOf(false) }
+    var guideToEdit by remember { mutableStateOf<ExerciseGuide?>(null) }
+    var guideToDelete by remember { mutableStateOf<ExerciseGuide?>(null) }
+    var showDeleteAllConfirm by remember { mutableStateOf(false) }
 
     val filtered = remember(catalog, query, selectedCategory) {
         val normQuery = ExerciseFuzzyMatcher.normalize(query)
@@ -587,6 +881,26 @@ private fun ExerciseCatalogSheetContent(
             }
         }
 
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(onClick = onRestoreDefault) {
+                Icon(Icons.Filled.Restore, contentDescription = null)
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Restaurar padrão (24)")
+            }
+            if (catalog.isNotEmpty()) {
+                TextButton(onClick = { showDeleteAllConfirm = true }) {
+                    Icon(Icons.Filled.DeleteSweep, contentDescription = null)
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Excluir todos")
+                }
+            }
+        }
+
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
@@ -602,24 +916,50 @@ private fun ExerciseCatalogSheetContent(
             FilterChip(selected = selectedCategory == "core", onClick = { selectedCategory = "core" }, label = { Text("Core") })
         }
 
+        if (filtered.isEmpty()) {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "Nenhum exercício encontrado. Crie um novo ou restaure o catálogo padrão.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(14.dp)
+                )
+            }
+        }
+
         filtered.forEach { guide ->
             Card(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(guide.namePt, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            "${guide.primaryMuscles.joinToString(", ")} • ${guide.equipment}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(guide.namePt, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "${guide.primaryMuscles.joinToString(", ")} • ${guide.equipment}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        TextButton(onClick = { onSelectGuide(guide) }) {
+                            Text("Guia")
+                        }
                     }
-                    TextButton(onClick = { onSelectGuide(guide) }) {
-                        Text("Guia")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        IconButton(onClick = { guideToEdit = guide }) {
+                            Icon(Icons.Filled.Edit, contentDescription = "Editar exercício")
+                        }
+                        IconButton(onClick = { guideToDelete = guide }) {
+                            Icon(
+                                Icons.Filled.Delete,
+                                contentDescription = "Excluir exercício",
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
                     }
                 }
             }
@@ -629,36 +969,40 @@ private fun ExerciseCatalogSheetContent(
     }
 
     if (showCreateDialog) {
-        var name by remember { mutableStateOf("") }
-        var equipment by remember { mutableStateOf("") }
-        var muscle by remember { mutableStateOf("") }
-        var steps by remember { mutableStateOf("") }
-
-        AlertDialog(
-            onDismissRequest = { showCreateDialog = false },
-            title = { Text("Novo Exercício no Guia") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nome do exercício") }, singleLine = true)
-                    OutlinedTextField(value = muscle, onValueChange = { muscle = it }, label = { Text("Músculo principal") }, singleLine = true)
-                    OutlinedTextField(value = equipment, onValueChange = { equipment = it }, label = { Text("Equipamento") }, singleLine = true)
-                    OutlinedTextField(value = steps, onValueChange = { steps = it }, label = { Text("Passos (um por linha)") }, minLines = 3)
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onCreateCustom(name, equipment, muscle, steps)
-                        showCreateDialog = false
-                    },
-                    enabled = name.isNotBlank()
-                ) {
-                    Text("Salvar")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCreateDialog = false }) { Text("Cancelar") }
+        CatalogExerciseFormDialog(
+            onDismiss = { showCreateDialog = false },
+            onSave = { name, category, equipment, muscle, steps ->
+                onCreateCustom(name, category, equipment, muscle, steps)
             }
+        )
+    }
+
+    guideToEdit?.let { guide ->
+        CatalogExerciseFormDialog(
+            existing = guide,
+            onDismiss = { guideToEdit = null },
+            onSave = { name, category, equipment, muscle, steps ->
+                onUpdateCustom(guide.slug, name, category, equipment, muscle, steps)
+            }
+        )
+    }
+
+    guideToDelete?.let { guide ->
+        ConfirmDeleteDialog(
+            title = "Excluir exercício do catálogo?",
+            message = "Remover '${guide.namePt}' do catálogo local de guias?",
+            onDismiss = { guideToDelete = null },
+            onConfirm = { onDeleteCustom(guide) }
+        )
+    }
+
+    if (showDeleteAllConfirm) {
+        ConfirmDeleteDialog(
+            title = "Esvaziar catálogo de exercícios?",
+            message = "Todos os ${catalog.size} exercícios do catálogo local serão excluídos. Você pode restaurar os 24 padrões depois.",
+            confirmLabel = "Excluir todos",
+            onDismiss = { showDeleteAllConfirm = false },
+            onConfirm = onDeleteAll
         )
     }
 }

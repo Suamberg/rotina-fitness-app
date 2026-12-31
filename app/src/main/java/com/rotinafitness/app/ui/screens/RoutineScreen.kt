@@ -9,20 +9,21 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -35,12 +36,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.rotinafitness.app.domain.model.RoutineTodayItem
 import com.rotinafitness.app.ui.MainViewModel
+import com.rotinafitness.app.ui.components.ConfirmDeleteDialog
+import com.rotinafitness.app.ui.components.RoutineFormDialog
+import com.rotinafitness.app.ui.components.formatWeekdaysSummary
 
 @Composable
 fun RoutineScreen(viewModel: MainViewModel) {
     val routines by viewModel.routines.collectAsStateWithLifecycle()
     var showAddDialog by remember { mutableStateOf(false) }
+    var routineToEdit by remember { mutableStateOf<RoutineTodayItem?>(null) }
+    var routineToDelete by remember { mutableStateOf<RoutineTodayItem?>(null) }
+    var showDeleteAllConfirm by remember { mutableStateOf(false) }
 
     Scaffold(
         floatingActionButton = {
@@ -59,12 +67,40 @@ fun RoutineScreen(viewModel: MainViewModel) {
             item {
                 Spacer(modifier = Modifier.height(8.dp))
                 val done = routines.count { it.completedToday }
-                Text("Rotina & Hábitos", style = MaterialTheme.typography.headlineSmall)
-                Text(
-                    "$done de ${routines.size} concluídos hoje",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Rotina & Hábitos", style = MaterialTheme.typography.headlineSmall)
+                        Text(
+                            "$done de ${routines.size} concluídos hoje",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (routines.isNotEmpty()) {
+                        TextButton(onClick = { showDeleteAllConfirm = true }) {
+                            Icon(Icons.Filled.DeleteSweep, contentDescription = null)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Excluir todos")
+                        }
+                    }
+                }
+            }
+
+            if (routines.isEmpty()) {
+                item {
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "Nenhum hábito cadastrado. Toque no botão + para criar sua rotina.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
+                }
             }
 
             items(routines, key = { it.id }) { routine ->
@@ -73,42 +109,56 @@ fun RoutineScreen(viewModel: MainViewModel) {
                         .fillMaxWidth()
                         .clickable { viewModel.toggleRoutine(routine) }
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Checkbox(
-                            checked = routine.completedToday,
-                            onCheckedChange = { viewModel.toggleRoutine(routine) }
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(routine.title, style = MaterialTheme.typography.titleMedium)
-                            if (routine.description.isNotBlank()) {
-                                Text(
-                                    text = routine.description,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            if (routine.streakDays > 0) {
-                                Text(
-                                    text = "${routine.streakDays} dia(s) seguidos",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.tertiary
-                                )
-                            }
-                        }
-                        routine.reminderTime?.let {
-                            Text(
-                                text = it,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary
+                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = routine.completedToday,
+                                onCheckedChange = { viewModel.toggleRoutine(routine) }
                             )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(routine.title, style = MaterialTheme.typography.titleMedium)
+                                if (routine.description.isNotBlank()) {
+                                    Text(
+                                        text = routine.description,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Text(
+                                    text = formatWeekdaysSummary(routine.frequencyDays) +
+                                        (routine.reminderTime?.let { " • $it" } ?: ""),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                if (routine.streakDays > 0) {
+                                    Text(
+                                        text = "${routine.streakDays} dia(s) seguidos",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.tertiary
+                                    )
+                                }
+                            }
                         }
-                        IconButton(onClick = { viewModel.archiveRoutine(routine) }) {
-                            Icon(Icons.Filled.Archive, contentDescription = "Arquivar hábito")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            IconButton(onClick = { routineToEdit = routine }) {
+                                Icon(Icons.Filled.Edit, contentDescription = "Editar hábito")
+                            }
+                            IconButton(onClick = { viewModel.archiveRoutine(routine) }) {
+                                Icon(Icons.Filled.Archive, contentDescription = "Arquivar hábito")
+                            }
+                            IconButton(onClick = { routineToDelete = routine }) {
+                                Icon(
+                                    Icons.Filled.Delete,
+                                    contentDescription = "Excluir hábito",
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            }
                         }
                     }
                 }
@@ -119,63 +169,40 @@ fun RoutineScreen(viewModel: MainViewModel) {
     }
 
     if (showAddDialog) {
-        AddRoutineDialog(
+        RoutineFormDialog(
             onDismiss = { showAddDialog = false },
-            onSave = { title, desc, time ->
-                viewModel.addRoutine(title, desc, time)
-                showAddDialog = false
+            onSave = { title, desc, days, time ->
+                viewModel.addRoutine(title, desc, days, time)
             }
         )
     }
-}
 
-@Composable
-private fun AddRoutineDialog(
-    onDismiss: () -> Unit,
-    onSave: (String, String, String?) -> Unit
-) {
-    var title by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
-    var time by remember { mutableStateOf("") }
+    routineToEdit?.let { routine ->
+        RoutineFormDialog(
+            existing = routine,
+            onDismiss = { routineToEdit = null },
+            onSave = { title, desc, days, time ->
+                viewModel.updateRoutine(routine.id, title, desc, days, time)
+            }
+        )
+    }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Novo Hábito Diário") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("Título (ex.: Ler 20 min)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = description,
-                    onValueChange = { description = it },
-                    label = { Text("Descrição opcional") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = time,
-                    onValueChange = { time = it },
-                    label = { Text("Horário de referência (HH:mm)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onSave(title, description, time.ifBlank { null }) },
-                enabled = title.isNotBlank()
-            ) {
-                Text("Salvar")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancelar") }
-        }
-    )
+    routineToDelete?.let { routine ->
+        ConfirmDeleteDialog(
+            title = "Excluir hábito?",
+            message = "O hábito '${routine.title}' e seu histórico de conclusões serão excluídos permanentemente.",
+            onDismiss = { routineToDelete = null },
+            onConfirm = { viewModel.deleteRoutine(routine) }
+        )
+    }
+
+    if (showDeleteAllConfirm) {
+        ConfirmDeleteDialog(
+            title = "Excluir todos os hábitos?",
+            message = "Todos os hábitos da sua rotina e seus históricos de conclusão serão excluídos permanentemente.",
+            confirmLabel = "Excluir todos",
+            onDismiss = { showDeleteAllConfirm = false },
+            onConfirm = { viewModel.deleteAllRoutines() }
+        )
+    }
 }

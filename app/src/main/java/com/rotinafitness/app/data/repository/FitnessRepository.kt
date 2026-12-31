@@ -237,19 +237,26 @@ class FitnessRepository(
 
     suspend fun ensureSeeded() {
         loadRuntimeSupabaseConfig()
-        val existingSlugs = dao.getAllExercises().map { it.slug }.toSet()
-        val missingExercises = ExerciseCatalogSeed.exercises.filterNot { existingSlugs.contains(it.slug) }
-        if (missingExercises.isNotEmpty()) {
-            dao.upsertExercises(missingExercises.map { it.toEntity() })
+        val currentPrefs = prefs.getSnapshot()
+        val hasExistingData = currentPrefs.initialSeedCompleted ||
+            dao.countExercises() > 0 ||
+            dao.countWorkoutPlans() > 0 ||
+            dao.countMedications() > 0 ||
+            dao.countRoutines() > 0
+
+        if (!currentPrefs.initialSeedCompleted) {
+            val existingSlugs = dao.getAllExercises().map { it.slug }.toSet()
+            val missingExercises = ExerciseCatalogSeed.exercises.filterNot { existingSlugs.contains(it.slug) }
+            if (missingExercises.isNotEmpty()) {
+                dao.upsertExercises(missingExercises.map { it.toEntity() })
+            }
         }
 
-        if (dao.countWorkoutPlans() == 0) {
+        if (!hasExistingData) {
             val defaultTemplate = ExerciseCatalogSeed.shareTemplates.getValue("TR-2026")
             saveImportedWorkout(defaultTemplate, sourceType = "share_code", sourceCode = "TR-2026")
-        }
 
-        val now = System.currentTimeMillis()
-        if (dao.countMedications() == 0) {
+            val now = System.currentTimeMillis()
             val sampleMeds = listOf(
                 MedicationEntity(
                     id = SyncMappers.deterministicUuid("med-demo-vitd"),
@@ -276,9 +283,7 @@ class FitnessRepository(
                 dao.upsertMedication(it)
                 alarmScheduler.scheduleDaily(it)
             }
-        }
 
-        if (dao.countRoutines() == 0) {
             val sampleRoutines = listOf(
                 RoutineEntity(
                     id = SyncMappers.deterministicUuid("rot-demo-alongamento"),
@@ -308,7 +313,10 @@ class FitnessRepository(
             sampleRoutines.forEach { dao.upsertRoutine(it) }
         }
 
-        val currentPrefs = prefs.getSnapshot()
+        if (!currentPrefs.initialSeedCompleted) {
+            prefs.setInitialSeedCompleted(true)
+        }
+
         scheduleWaterReminders(currentPrefs.waterRemindersEnabled)
     }
 
@@ -391,6 +399,21 @@ class FitnessRepository(
         }
     }
 
+    private suspend fun enqueueTombstones(supabaseTable: String, ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        val now = System.currentTimeMillis()
+        dao.enqueuePendingDeletions(
+            ids.distinct().map { recordId ->
+                PendingDeletionEntity(
+                    id = "$supabaseTable:$recordId",
+                    tableName = supabaseTable,
+                    recordId = recordId,
+                    deletedAt = now
+                )
+            }
+        )
+    }
+
     // ---------- WATER ----------
     suspend fun logWater(amountMl: Int, beverageType: String = "Água") {
         val now = System.currentTimeMillis()
@@ -398,7 +421,7 @@ class FitnessRepository(
             WaterLogEntity(
                 id = UUID.randomUUID().toString(),
                 amountMl = amountMl.coerceIn(20, 5000),
-                beverageType = beverageType,
+                beverageType = beverageType.trim().ifBlank { "Água" },
                 dateKey = todayKey(),
                 loggedAt = now,
                 updatedAt = now,
@@ -409,23 +432,52 @@ class FitnessRepository(
         triggerSyncIfAuthenticated()
     }
 
-    suspend fun removeWaterLog(id: String) {
-        val now = System.currentTimeMillis()
-        dao.enqueuePendingDeletion(
-            PendingDeletionEntity(
-                id = "water_logs:$id",
-                tableName = "water_logs",
-                recordId = id,
-                deletedAt = now
+    suspend fun updateWaterLog(id: String, amountMl: Int, beverageType: String) {
+        val existing = dao.getWaterLogById(id) ?: return
+        dao.upsertWaterLog(
+            existing.copy(
+                amountMl = amountMl.coerceIn(20, 5000),
+                beverageType = beverageType.trim().ifBlank { "Água" },
+                updatedAt = System.currentTimeMillis(),
+                pendingSync = true
             )
         )
+        onWaterChanged()
+        triggerSyncIfAuthenticated()
+    }
+
+    suspend fun removeWaterLog(id: String) {
+        enqueueTombstones("water_logs", listOf(id))
         dao.deleteWaterLog(id)
+        onWaterChanged()
+        triggerSyncIfAuthenticated()
+    }
+
+    suspend fun clearTodayWaterLogs() {
+        val today = todayKey()
+        val ids = dao.getWaterLogsForDate(today).map { it.id }
+        enqueueTombstones("water_logs", ids)
+        dao.deleteWaterLogsForDate(today)
+        onWaterChanged()
+        triggerSyncIfAuthenticated()
+    }
+
+    suspend fun clearAllWaterLogs() {
+        val ids = dao.getAllWaterLogs().map { it.id }
+        enqueueTombstones("water_logs", ids)
+        dao.deleteAllWaterLogs()
         onWaterChanged()
         triggerSyncIfAuthenticated()
     }
 
     suspend fun updateWaterGoal(goalMl: Int) {
         prefs.setDailyWaterGoalMl(goalMl)
+        onWaterChanged()
+    }
+
+    suspend fun updateWaterWindowAndGoal(goalMl: Int, wakeHour: Int, sleepHour: Int) {
+        prefs.setDailyWaterGoalMl(goalMl)
+        prefs.setWindowHours(wakeHour, sleepHour)
         onWaterChanged()
     }
 
@@ -440,7 +492,8 @@ class FitnessRepository(
         dosage: String,
         instructions: String,
         scheduleTime: String,
-        stockCount: Int
+        stockCount: Int,
+        lowStockThreshold: Int = 5
     ) {
         val now = System.currentTimeMillis()
         val med = MedicationEntity(
@@ -450,7 +503,7 @@ class FitnessRepository(
             instructions = instructions.trim(),
             scheduleTime = scheduleTime.trim().ifEmpty { "08:00" },
             stockCount = stockCount.coerceAtLeast(0),
-            lowStockThreshold = 5,
+            lowStockThreshold = lowStockThreshold.coerceAtLeast(0),
             isActive = true,
             updatedAt = now,
             pendingSync = true
@@ -460,21 +513,39 @@ class FitnessRepository(
         triggerSyncIfAuthenticated()
     }
 
+    suspend fun updateMedication(
+        id: String,
+        name: String,
+        dosage: String,
+        instructions: String,
+        scheduleTime: String,
+        stockCount: Int,
+        lowStockThreshold: Int
+    ) {
+        val existing = dao.getMedicationById(id) ?: return
+        val updated = existing.copy(
+            name = name.trim(),
+            dosage = dosage.trim(),
+            instructions = instructions.trim(),
+            scheduleTime = scheduleTime.trim().ifEmpty { existing.scheduleTime },
+            stockCount = stockCount.coerceAtLeast(0),
+            lowStockThreshold = lowStockThreshold.coerceAtLeast(0),
+            isActive = true,
+            updatedAt = System.currentTimeMillis(),
+            pendingSync = true
+        )
+        dao.upsertMedication(updated)
+        alarmScheduler.cancel(id)
+        alarmScheduler.scheduleDaily(updated)
+        triggerSyncIfAuthenticated()
+    }
+
     suspend fun toggleMedicationTakenToday(medicationId: String, currentlyTaken: Boolean) {
         val now = System.currentTimeMillis()
         val today = todayKey()
         if (currentlyTaken) {
             val existingLogs = dao.getMedicationLogsForMedOnDate(medicationId, today)
-            existingLogs.forEach { log ->
-                dao.enqueuePendingDeletion(
-                    PendingDeletionEntity(
-                        id = "medication_logs:${log.id}",
-                        tableName = "medication_logs",
-                        recordId = log.id,
-                        deletedAt = now
-                    )
-                )
-            }
+            enqueueTombstones("medication_logs", existingLogs.map { it.id })
             dao.deleteMedicationLogsForDate(medicationId, today)
             dao.addMedicationStock(medicationId, 1, now)
         } else {
@@ -502,6 +573,23 @@ class FitnessRepository(
     suspend fun archiveMedication(medicationId: String) {
         dao.deactivateMedication(medicationId, System.currentTimeMillis())
         alarmScheduler.cancel(medicationId)
+        triggerSyncIfAuthenticated()
+    }
+
+    suspend fun deleteMedication(id: String) {
+        alarmScheduler.cancel(id)
+        dao.deleteAllLogsForMedication(id)
+        dao.deleteMedicationById(id)
+        enqueueTombstones("medications", listOf(id))
+        triggerSyncIfAuthenticated()
+    }
+
+    suspend fun deleteAllMedications() {
+        val meds = dao.getAllMedications()
+        meds.forEach { alarmScheduler.cancel(it.id) }
+        dao.deleteAllMedicationLogs()
+        dao.deleteAllMedications()
+        enqueueTombstones("medications", meds.map { it.id })
         triggerSyncIfAuthenticated()
     }
 
@@ -534,6 +622,27 @@ class FitnessRepository(
         triggerSyncIfAuthenticated()
     }
 
+    suspend fun updateRoutine(
+        id: String,
+        title: String,
+        description: String,
+        frequencyDays: List<Int>,
+        reminderTime: String?
+    ) {
+        val existing = dao.getRoutineById(id) ?: return
+        dao.upsertRoutine(
+            existing.copy(
+                title = title.trim(),
+                description = description.trim(),
+                frequencyDaysCsv = frequencyDays.ifEmpty { listOf(1, 2, 3, 4, 5, 6, 7) }.joinToString(","),
+                reminderTime = reminderTime?.trim()?.takeIf { it.isNotEmpty() },
+                updatedAt = System.currentTimeMillis(),
+                pendingSync = true
+            )
+        )
+        triggerSyncIfAuthenticated()
+    }
+
     suspend fun toggleRoutineToday(routineId: String, completed: Boolean) {
         val now = System.currentTimeMillis()
         val today = todayKey()
@@ -556,9 +665,248 @@ class FitnessRepository(
         triggerSyncIfAuthenticated()
     }
 
+    suspend fun deleteRoutine(id: String) {
+        dao.deleteAllLogsForRoutine(id)
+        dao.deleteRoutineById(id)
+        enqueueTombstones("routines", listOf(id))
+        triggerSyncIfAuthenticated()
+    }
+
+    suspend fun deleteAllRoutines() {
+        val ids = dao.getAllRoutines().map { it.id }
+        dao.deleteAllRoutineLogs()
+        dao.deleteAllRoutines()
+        enqueueTombstones("routines", ids)
+        triggerSyncIfAuthenticated()
+    }
+
+    // ---------- WORKOUT PLANS, DAYS & EXERCISES ----------
+    suspend fun createManualWorkoutPlan(title: String, trainerName: String) {
+        val now = System.currentTimeMillis()
+        val planId = UUID.randomUUID().toString()
+        val dayId = UUID.randomUUID().toString()
+        val plan = WorkoutPlanEntity(
+            id = planId,
+            title = title.trim().ifBlank { "Nova Ficha" },
+            trainerName = trainerName.trim().ifBlank { "Personal Trainer" },
+            sourceType = "manual",
+            sourceCode = null,
+            isActive = true,
+            updatedAt = now,
+            pendingSync = true
+        )
+        val initialDay = WorkoutDayEntity(
+            id = dayId,
+            planId = planId,
+            label = "A",
+            name = "Geral",
+            weekdaysCsv = "1,3,5",
+            sortOrder = 0,
+            updatedAt = now,
+            pendingSync = true
+        )
+        dao.importWorkoutPlanTransaction(plan, listOf(initialDay), emptyList(), now)
+        triggerSyncIfAuthenticated()
+    }
+
+    suspend fun updateWorkoutPlan(planId: String, title: String, trainerName: String) {
+        val existing = dao.getWorkoutPlanById(planId) ?: return
+        dao.upsertPlan(
+            existing.copy(
+                title = title.trim().ifBlank { existing.title },
+                trainerName = trainerName.trim().ifBlank { "Personal Trainer" },
+                updatedAt = System.currentTimeMillis(),
+                pendingSync = true
+            )
+        )
+        triggerSyncIfAuthenticated()
+    }
+
+    suspend fun deleteWorkoutPlan(planId: String) {
+        val days = dao.getDaysForPlan(planId)
+        val setLogIds = mutableListOf<String>()
+        for (day in days) {
+            val exercises = dao.getExercisesForDay(day.id)
+            for (ex in exercises) {
+                setLogIds += dao.getSetLogsForExercise(ex.id).map { it.id }
+                dao.deleteSetLogsForExercise(ex.id)
+            }
+        }
+        enqueueTombstones("workout_set_logs", setLogIds)
+        enqueueTombstones("workout_plans", listOf(planId))
+        dao.deleteWorkoutPlanById(planId)
+        triggerSyncIfAuthenticated()
+    }
+
+    suspend fun deleteAllWorkoutPlans() {
+        val planIds = dao.getAllWorkoutPlans().map { it.id }
+        val setLogIds = dao.getAllSetLogs().map { it.id }
+        enqueueTombstones("workout_set_logs", setLogIds)
+        enqueueTombstones("workout_plans", planIds)
+        dao.deleteAllSetLogs()
+        dao.deleteAllWorkoutPlans()
+        triggerSyncIfAuthenticated()
+    }
+
+    suspend fun addWorkoutDay(
+        planId: String,
+        label: String,
+        name: String,
+        weekdays: List<Int>
+    ) {
+        val now = System.currentTimeMillis()
+        val cleanLabel = label.trim().ifBlank { "A" }.uppercase()
+        dao.upsertDays(
+            listOf(
+                WorkoutDayEntity(
+                    id = UUID.randomUUID().toString(),
+                    planId = planId,
+                    label = cleanLabel,
+                    name = name.trim().ifBlank { "Treino $cleanLabel" },
+                    weekdaysCsv = weekdays.distinct().sorted().joinToString(","),
+                    sortOrder = dao.nextDaySortOrder(planId),
+                    updatedAt = now,
+                    pendingSync = true
+                )
+            )
+        )
+        triggerSyncIfAuthenticated()
+    }
+
+    suspend fun updateWorkoutDay(
+        dayId: String,
+        label: String,
+        name: String,
+        weekdays: List<Int>
+    ) {
+        val existing = dao.getWorkoutDayById(dayId) ?: return
+        val cleanLabel = label.trim().ifBlank { existing.label }.uppercase()
+        dao.upsertDays(
+            listOf(
+                existing.copy(
+                    label = cleanLabel,
+                    name = name.trim().ifBlank { existing.name },
+                    weekdaysCsv = weekdays.distinct().sorted().joinToString(","),
+                    updatedAt = System.currentTimeMillis(),
+                    pendingSync = true
+                )
+            )
+        )
+        triggerSyncIfAuthenticated()
+    }
+
+    suspend fun deleteWorkoutDay(dayId: String) {
+        val exercises = dao.getExercisesForDay(dayId)
+        val setLogIds = mutableListOf<String>()
+        for (ex in exercises) {
+            setLogIds += dao.getSetLogsForExercise(ex.id).map { it.id }
+            dao.deleteSetLogsForExercise(ex.id)
+        }
+        enqueueTombstones("workout_set_logs", setLogIds)
+        enqueueTombstones("workout_days", listOf(dayId))
+        dao.deleteWorkoutDayById(dayId)
+        triggerSyncIfAuthenticated()
+    }
+
+    suspend fun addExerciseToWorkoutDay(
+        dayId: String,
+        rawName: String,
+        matchedSlug: String?,
+        sets: Int,
+        reps: String,
+        restSeconds: Int,
+        trainerNotes: String
+    ) {
+        val catalog = getCurrentCatalog()
+        val resolvedSlug = matchedSlug
+            ?.takeIf { slug -> catalog.any { it.slug == slug } }
+            ?: ExerciseFuzzyMatcher.match(rawName, catalog)?.guide?.slug
+        val now = System.currentTimeMillis()
+        dao.upsertWorkoutExercises(
+            listOf(
+                WorkoutExerciseEntity(
+                    id = UUID.randomUUID().toString(),
+                    dayId = dayId,
+                    exerciseSlug = resolvedSlug,
+                    rawName = rawName.trim(),
+                    sets = sets.coerceIn(1, 20),
+                    reps = reps.trim().ifBlank { "10-12" },
+                    restSeconds = restSeconds.coerceIn(0, 600),
+                    trainerNotes = trainerNotes.trim(),
+                    sortOrder = dao.nextExerciseSortOrder(dayId),
+                    updatedAt = now,
+                    pendingSync = true
+                )
+            )
+        )
+        triggerSyncIfAuthenticated()
+    }
+
+    suspend fun updateWorkoutExercise(
+        exerciseId: String,
+        rawName: String,
+        matchedSlug: String?,
+        sets: Int,
+        reps: String,
+        restSeconds: Int,
+        trainerNotes: String
+    ) {
+        val existing = dao.getWorkoutExerciseById(exerciseId) ?: return
+        val catalog = getCurrentCatalog()
+        val resolvedSlug = matchedSlug
+            ?.takeIf { slug -> catalog.any { it.slug == slug } }
+            ?: ExerciseFuzzyMatcher.match(rawName, catalog)?.guide?.slug
+        dao.upsertWorkoutExercises(
+            listOf(
+                existing.copy(
+                    rawName = rawName.trim(),
+                    exerciseSlug = resolvedSlug,
+                    sets = sets.coerceIn(1, 20),
+                    reps = reps.trim().ifBlank { existing.reps },
+                    restSeconds = restSeconds.coerceIn(0, 600),
+                    trainerNotes = trainerNotes.trim(),
+                    updatedAt = System.currentTimeMillis(),
+                    pendingSync = true
+                )
+            )
+        )
+        triggerSyncIfAuthenticated()
+    }
+
+    suspend fun deleteWorkoutExercise(exerciseId: String) {
+        val setLogIds = dao.getSetLogsForExercise(exerciseId).map { it.id }
+        enqueueTombstones("workout_set_logs", setLogIds)
+        enqueueTombstones("workout_day_exercises", listOf(exerciseId))
+        dao.deleteSetLogsForExercise(exerciseId)
+        dao.deleteWorkoutExerciseById(exerciseId)
+        triggerSyncIfAuthenticated()
+    }
+
+    suspend fun deleteAllExercisesInDay(dayId: String) {
+        val exercises = dao.getExercisesForDay(dayId)
+        val setLogIds = mutableListOf<String>()
+        for (ex in exercises) {
+            setLogIds += dao.getSetLogsForExercise(ex.id).map { it.id }
+            dao.deleteSetLogsForExercise(ex.id)
+        }
+        enqueueTombstones("workout_set_logs", setLogIds)
+        enqueueTombstones("workout_day_exercises", exercises.map { it.id })
+        dao.deleteWorkoutExercisesByDayId(dayId)
+        triggerSyncIfAuthenticated()
+    }
+
+    suspend fun clearTodaySetsForExercise(exerciseId: String) {
+        val today = todayKey()
+        val setLogIds = dao.getSetLogsForExerciseOnDate(exerciseId, today).map { it.id }
+        enqueueTombstones("workout_set_logs", setLogIds)
+        dao.deleteSetLogsForExerciseOnDate(exerciseId, today)
+        triggerSyncIfAuthenticated()
+    }
+
     // ---------- CUSTOM EXERCISES & SHARE ----------
     suspend fun addCustomExercise(
         namePt: String,
+        category: String = "strength",
         equipment: String,
         primaryMuscle: String,
         instructions: List<String>
@@ -570,9 +918,10 @@ class FitnessRepository(
             slug = slug,
             namePt = cleanName,
             aliasesPt = listOf(ExerciseFuzzyMatcher.normalize(cleanName)),
-            category = "strength",
+            category = category.ifBlank { "strength" },
             equipment = equipment.trim().ifBlank { "Equipamento livre" },
-            primaryMuscles = listOf(primaryMuscle.trim().ifBlank { "Corpo inteiro" }),
+            primaryMuscles = primaryMuscle.split(",").map { it.trim() }.filter { it.isNotBlank() }
+                .ifEmpty { listOf("Corpo inteiro") },
             secondaryMuscles = emptyList(),
             instructionsPt = instructions.map { it.trim() }.filter { it.isNotBlank() }
                 .ifEmpty { listOf("Execute o movimento com postura firme e amplitude controlada.") },
@@ -580,6 +929,48 @@ class FitnessRepository(
         )
         dao.upsertExercises(listOf(guide.toEntity()))
         return guide
+    }
+
+    suspend fun updateCatalogExercise(
+        slug: String,
+        namePt: String,
+        category: String,
+        equipment: String,
+        primaryMuscle: String,
+        instructions: List<String>
+    ) {
+        val existing = dao.getExerciseBySlug(slug)?.toDomain() ?: return
+        val cleanName = namePt.trim().ifBlank { existing.namePt }
+        val updated = existing.copy(
+            namePt = cleanName,
+            aliasesPt = (existing.aliasesPt + ExerciseFuzzyMatcher.normalize(cleanName)).distinct(),
+            category = category.ifBlank { existing.category },
+            equipment = equipment.trim().ifBlank { existing.equipment },
+            primaryMuscles = primaryMuscle.split(",").map { it.trim() }.filter { it.isNotBlank() }
+                .ifEmpty { existing.primaryMuscles },
+            instructionsPt = instructions.map { it.trim() }.filter { it.isNotBlank() }
+                .ifEmpty { existing.instructionsPt }
+        )
+        dao.upsertExercises(listOf(updated.toEntity()))
+    }
+
+    suspend fun deleteCatalogExercise(slug: String) {
+        dao.deleteExerciseBySlug(slug)
+    }
+
+    suspend fun deleteAllCatalogExercises() {
+        dao.deleteAllExercises()
+    }
+
+    suspend fun restoreDefaultCatalog() {
+        dao.upsertExercises(ExerciseCatalogSeed.exercises.map { it.toEntity() })
+    }
+
+    suspend fun deleteAllUserData() {
+        deleteAllWorkoutPlans()
+        deleteAllMedications()
+        deleteAllRoutines()
+        clearAllWaterLogs()
     }
 
     suspend fun publishActiveWorkoutShareCode(plan: ActiveWorkoutPlanState): Result<String> = runCatching {
@@ -622,14 +1013,7 @@ class FitnessRepository(
 
     suspend fun undoLastWorkoutSet(workoutExerciseId: String): Boolean {
         val latest = dao.getLatestSetLogForExerciseOnDate(workoutExerciseId, todayKey()) ?: return false
-        dao.enqueuePendingDeletion(
-            PendingDeletionEntity(
-                id = "workout_set_logs:${latest.id}",
-                tableName = "workout_set_logs",
-                recordId = latest.id,
-                deletedAt = System.currentTimeMillis()
-            )
-        )
+        enqueueTombstones("workout_set_logs", listOf(latest.id))
         dao.deleteSetLogById(latest.id)
         triggerSyncIfAuthenticated()
         return true
@@ -936,6 +1320,7 @@ class FitnessRepository(
             .onSuccess { rows ->
                 val toUpsert = rows.mapNotNull { SyncMappers.parseWorkoutPlan(it) }.mapNotNull { (remote, iso) ->
                     trackCursor(iso)
+                    if (isPendingDeleted("workout_plans", remote.id)) return@mapNotNull null
                     val local = dao.getWorkoutPlanById(remote.id)
                     if (SyncMappers.shouldApplyRemote(local?.pendingSync, local?.updatedAt, remote.updatedAt)) remote else null
                 }
@@ -950,6 +1335,9 @@ class FitnessRepository(
             .onSuccess { rows ->
                 val toUpsert = rows.mapNotNull { SyncMappers.parseWorkoutDay(it) }.mapNotNull { (remote, iso) ->
                     trackCursor(iso)
+                    if (isPendingDeleted("workout_days", remote.id)) return@mapNotNull null
+                    if (isPendingDeleted("workout_plans", remote.planId)) return@mapNotNull null
+                    if (dao.getWorkoutPlanById(remote.planId) == null) return@mapNotNull null
                     val local = dao.getWorkoutDayById(remote.id)
                     if (SyncMappers.shouldApplyRemote(local?.pendingSync, local?.updatedAt, remote.updatedAt)) remote else null
                 }
@@ -964,6 +1352,9 @@ class FitnessRepository(
             .onSuccess { rows ->
                 val toUpsert = rows.mapNotNull { SyncMappers.parseWorkoutExercise(it) }.mapNotNull { (remote, iso) ->
                     trackCursor(iso)
+                    if (isPendingDeleted("workout_day_exercises", remote.id)) return@mapNotNull null
+                    if (isPendingDeleted("workout_days", remote.dayId)) return@mapNotNull null
+                    if (dao.getWorkoutDayById(remote.dayId) == null) return@mapNotNull null
                     val local = dao.getWorkoutExerciseById(remote.id)
                     if (SyncMappers.shouldApplyRemote(local?.pendingSync, local?.updatedAt, remote.updatedAt)) remote else null
                 }
@@ -993,6 +1384,7 @@ class FitnessRepository(
             .onSuccess { rows ->
                 val toUpsert = rows.mapNotNull { SyncMappers.parseMedication(it) }.mapNotNull { (remote, iso) ->
                     trackCursor(iso)
+                    if (isPendingDeleted("medications", remote.id)) return@mapNotNull null
                     val local = dao.getMedicationById(remote.id)
                     if (SyncMappers.shouldApplyRemote(local?.pendingSync, local?.updatedAt, remote.updatedAt)) remote else null
                 }
@@ -1009,6 +1401,7 @@ class FitnessRepository(
                 val toUpsert = rows.mapNotNull { SyncMappers.parseMedicationLog(it) }.mapNotNull { (remote, iso) ->
                     trackCursor(iso)
                     if (isPendingDeleted("medication_logs", remote.id)) return@mapNotNull null
+                    if (isPendingDeleted("medications", remote.medicationId)) return@mapNotNull null
                     val local = dao.getMedicationLogById(remote.id)
                     if (SyncMappers.shouldApplyRemote(local?.pendingSync, local?.updatedAt, remote.updatedAt)) remote else null
                 }
@@ -1023,6 +1416,7 @@ class FitnessRepository(
             .onSuccess { rows ->
                 val toUpsert = rows.mapNotNull { SyncMappers.parseRoutine(it) }.mapNotNull { (remote, iso) ->
                     trackCursor(iso)
+                    if (isPendingDeleted("routines", remote.id)) return@mapNotNull null
                     val local = dao.getRoutineById(remote.id)
                     if (SyncMappers.shouldApplyRemote(local?.pendingSync, local?.updatedAt, remote.updatedAt)) remote else null
                 }
@@ -1037,6 +1431,8 @@ class FitnessRepository(
             .onSuccess { rows ->
                 val toUpsert = rows.mapNotNull { SyncMappers.parseRoutineLog(it) }.mapNotNull { (remote, iso) ->
                     trackCursor(iso)
+                    if (isPendingDeleted("routine_logs", remote.id)) return@mapNotNull null
+                    if (isPendingDeleted("routines", remote.routineId)) return@mapNotNull null
                     val local = dao.getRoutineLogById(remote.id)
                     if (SyncMappers.shouldApplyRemote(local?.pendingSync, local?.updatedAt, remote.updatedAt)) remote else null
                 }

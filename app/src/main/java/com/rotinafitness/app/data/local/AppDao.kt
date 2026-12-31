@@ -23,9 +23,21 @@ interface AppDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertExercises(items: List<ExerciseEntity>)
 
+    @Query("SELECT * FROM exercises WHERE slug = :slug LIMIT 1")
+    suspend fun getExerciseBySlug(slug: String): ExerciseEntity?
+
+    @Query("DELETE FROM exercises WHERE slug = :slug")
+    suspend fun deleteExerciseBySlug(slug: String)
+
+    @Query("DELETE FROM exercises")
+    suspend fun deleteAllExercises()
+
     // ---------- WORKOUT PLANS ----------
     @Query("SELECT * FROM workout_plans WHERE isActive = 1 ORDER BY updatedAt DESC LIMIT 1")
     fun observeActivePlan(): Flow<WorkoutPlanEntity?>
+
+    @Query("SELECT * FROM workout_plans")
+    suspend fun getAllWorkoutPlans(): List<WorkoutPlanEntity>
 
     @Query("SELECT COUNT(*) FROM workout_plans")
     suspend fun countWorkoutPlans(): Int
@@ -42,8 +54,20 @@ interface AppDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertPlans(plans: List<WorkoutPlanEntity>)
 
+    @Query("DELETE FROM workout_plans WHERE id = :id")
+    suspend fun deleteWorkoutPlanById(id: String)
+
+    @Query("DELETE FROM workout_plans")
+    suspend fun deleteAllWorkoutPlans()
+
     @Query("SELECT * FROM workout_days WHERE planId = :planId ORDER BY sortOrder ASC")
     fun observeDaysForPlan(planId: String): Flow<List<WorkoutDayEntity>>
+
+    @Query("SELECT * FROM workout_days WHERE planId = :planId ORDER BY sortOrder ASC")
+    suspend fun getDaysForPlan(planId: String): List<WorkoutDayEntity>
+
+    @Query("SELECT COALESCE(MAX(sortOrder) + 1, 0) FROM workout_days WHERE planId = :planId")
+    suspend fun nextDaySortOrder(planId: String): Int
 
     @Query("SELECT * FROM workout_days WHERE id = :id LIMIT 1")
     suspend fun getWorkoutDayById(id: String): WorkoutDayEntity?
@@ -51,8 +75,17 @@ interface AppDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertDays(days: List<WorkoutDayEntity>)
 
+    @Query("DELETE FROM workout_days WHERE id = :id")
+    suspend fun deleteWorkoutDayById(id: String)
+
     @Query("SELECT * FROM workout_exercises ORDER BY sortOrder ASC")
     fun observeAllWorkoutExercises(): Flow<List<WorkoutExerciseEntity>>
+
+    @Query("SELECT * FROM workout_exercises WHERE dayId = :dayId ORDER BY sortOrder ASC")
+    suspend fun getExercisesForDay(dayId: String): List<WorkoutExerciseEntity>
+
+    @Query("SELECT COALESCE(MAX(sortOrder) + 1, 0) FROM workout_exercises WHERE dayId = :dayId")
+    suspend fun nextExerciseSortOrder(dayId: String): Int
 
     @Query("SELECT * FROM workout_exercises WHERE id = :id LIMIT 1")
     suspend fun getWorkoutExerciseById(id: String): WorkoutExerciseEntity?
@@ -60,11 +93,26 @@ interface AppDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertWorkoutExercises(items: List<WorkoutExerciseEntity>)
 
+    @Query("DELETE FROM workout_exercises WHERE id = :id")
+    suspend fun deleteWorkoutExerciseById(id: String)
+
+    @Query("DELETE FROM workout_exercises WHERE dayId = :dayId")
+    suspend fun deleteWorkoutExercisesByDayId(dayId: String)
+
     @Query("SELECT * FROM workout_set_logs WHERE dateKey = :dateKey ORDER BY completedAt ASC")
     fun observeSetLogsForDate(dateKey: String): Flow<List<WorkoutSetLogEntity>>
 
     @Query("SELECT * FROM workout_set_logs ORDER BY completedAt DESC")
     fun observeAllSetLogs(): Flow<List<WorkoutSetLogEntity>>
+
+    @Query("SELECT * FROM workout_set_logs")
+    suspend fun getAllSetLogs(): List<WorkoutSetLogEntity>
+
+    @Query("SELECT * FROM workout_set_logs WHERE workoutExerciseId = :workoutExerciseId")
+    suspend fun getSetLogsForExercise(workoutExerciseId: String): List<WorkoutSetLogEntity>
+
+    @Query("SELECT * FROM workout_set_logs WHERE workoutExerciseId = :workoutExerciseId AND dateKey = :dateKey")
+    suspend fun getSetLogsForExerciseOnDate(workoutExerciseId: String, dateKey: String): List<WorkoutSetLogEntity>
 
     @Query("SELECT * FROM workout_set_logs WHERE id = :id LIMIT 1")
     suspend fun getWorkoutSetLogById(id: String): WorkoutSetLogEntity?
@@ -74,6 +122,15 @@ interface AppDao {
 
     @Query("DELETE FROM workout_set_logs WHERE id = :id")
     suspend fun deleteSetLogById(id: String)
+
+    @Query("DELETE FROM workout_set_logs WHERE workoutExerciseId = :workoutExerciseId")
+    suspend fun deleteSetLogsForExercise(workoutExerciseId: String)
+
+    @Query("DELETE FROM workout_set_logs WHERE workoutExerciseId = :workoutExerciseId AND dateKey = :dateKey")
+    suspend fun deleteSetLogsForExerciseOnDate(workoutExerciseId: String, dateKey: String)
+
+    @Query("DELETE FROM workout_set_logs")
+    suspend fun deleteAllSetLogs()
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertSetLog(log: WorkoutSetLogEntity)
@@ -101,6 +158,9 @@ interface AppDao {
     @Query("SELECT * FROM medications WHERE isActive = 1 ORDER BY scheduleTime ASC")
     suspend fun getActiveMedications(): List<MedicationEntity>
 
+    @Query("SELECT * FROM medications")
+    suspend fun getAllMedications(): List<MedicationEntity>
+
     @Query("SELECT COUNT(*) FROM medications")
     suspend fun countMedications(): Int
 
@@ -115,6 +175,12 @@ interface AppDao {
 
     @Query("UPDATE medications SET isActive = 0, updatedAt = :now, pendingSync = 1 WHERE id = :id")
     suspend fun deactivateMedication(id: String, now: Long)
+
+    @Query("DELETE FROM medications WHERE id = :id")
+    suspend fun deleteMedicationById(id: String)
+
+    @Query("DELETE FROM medications")
+    suspend fun deleteAllMedications()
 
     @Query("UPDATE medications SET stockCount = CASE WHEN stockCount > 0 THEN stockCount - 1 ELSE 0 END, updatedAt = :now, pendingSync = 1 WHERE id = :id")
     suspend fun decrementMedicationStock(id: String, now: Long)
@@ -140,9 +206,21 @@ interface AppDao {
     @Query("DELETE FROM medication_logs WHERE medicationId = :medicationId AND dateKey = :dateKey")
     suspend fun deleteMedicationLogsForDate(medicationId: String, dateKey: String)
 
+    @Query("DELETE FROM medication_logs WHERE medicationId = :medicationId")
+    suspend fun deleteAllLogsForMedication(medicationId: String)
+
+    @Query("DELETE FROM medication_logs")
+    suspend fun deleteAllMedicationLogs()
+
     // ---------- WATER ----------
     @Query("SELECT * FROM water_logs WHERE dateKey = :dateKey ORDER BY loggedAt DESC")
     fun observeWaterLogsForDate(dateKey: String): Flow<List<WaterLogEntity>>
+
+    @Query("SELECT * FROM water_logs WHERE dateKey = :dateKey ORDER BY loggedAt DESC")
+    suspend fun getWaterLogsForDate(dateKey: String): List<WaterLogEntity>
+
+    @Query("SELECT * FROM water_logs")
+    suspend fun getAllWaterLogs(): List<WaterLogEntity>
 
     @Query("SELECT * FROM water_logs WHERE dateKey >= :sinceDateKey ORDER BY dateKey ASC")
     fun observeWaterLogsSince(sinceDateKey: String): Flow<List<WaterLogEntity>>
@@ -162,9 +240,18 @@ interface AppDao {
     @Query("DELETE FROM water_logs WHERE id = :id")
     suspend fun deleteWaterLog(id: String)
 
+    @Query("DELETE FROM water_logs WHERE dateKey = :dateKey")
+    suspend fun deleteWaterLogsForDate(dateKey: String)
+
+    @Query("DELETE FROM water_logs")
+    suspend fun deleteAllWaterLogs()
+
     // ---------- ROUTINES ----------
     @Query("SELECT * FROM routines WHERE isActive = 1 ORDER BY title ASC")
     fun observeActiveRoutines(): Flow<List<RoutineEntity>>
+
+    @Query("SELECT * FROM routines")
+    suspend fun getAllRoutines(): List<RoutineEntity>
 
     @Query("SELECT COUNT(*) FROM routines")
     suspend fun countRoutines(): Int
@@ -181,6 +268,12 @@ interface AppDao {
     @Query("UPDATE routines SET isActive = 0, updatedAt = :now, pendingSync = 1 WHERE id = :id")
     suspend fun deactivateRoutine(id: String, now: Long)
 
+    @Query("DELETE FROM routines WHERE id = :id")
+    suspend fun deleteRoutineById(id: String)
+
+    @Query("DELETE FROM routines")
+    suspend fun deleteAllRoutines()
+
     @Query("SELECT * FROM routine_logs WHERE dateKey = :dateKey")
     fun observeRoutineLogsForDate(dateKey: String): Flow<List<RoutineLogEntity>>
 
@@ -196,9 +289,18 @@ interface AppDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertRoutineLogs(logs: List<RoutineLogEntity>)
 
+    @Query("DELETE FROM routine_logs WHERE routineId = :routineId")
+    suspend fun deleteAllLogsForRoutine(routineId: String)
+
+    @Query("DELETE FROM routine_logs")
+    suspend fun deleteAllRoutineLogs()
+
     // ---------- PENDING DELETIONS (TOMBSTONES) ----------
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun enqueuePendingDeletion(item: PendingDeletionEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun enqueuePendingDeletions(items: List<PendingDeletionEntity>)
 
     @Query("SELECT * FROM pending_deletions ORDER BY deletedAt ASC")
     suspend fun getPendingDeletions(): List<PendingDeletionEntity>

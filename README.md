@@ -22,12 +22,13 @@ Aplicativo Android nativo em **Kotlin + Jetpack Compose (Material 3)** com arqui
    - `supabase/functions/parse-workout/index.ts` — Edge Function para parsing remoto de treinos e resolução de código curto.
    - **Room v2 + Tombstones (`pending_deletions`)** + **Supabase Auth** (login/cadastro/Magic Link com armazenamento `AndroidKeyStore`) + **configuração dinâmica da chave Supabase direto no app** + `SupabaseSyncWorker` bidirecional (`WorkManager`).
 
-## Como instalar direto no celular (Release `v1.1.0`)
+## Como instalar direto no celular (Release `v1.2.0`)
 
-1. Baixe o arquivo `RotinaFitness-v1.1.0.apk` na página de [Releases do GitHub](https://github.com/Suamberg/rotina-fitness-app/releases/tag/v1.1.0).
-2. Abra o arquivo baixado no Android e autorize a instalação a partir da fonte selecionada (navegador/arquivos).
+1. Baixe o arquivo `RotinaFitness-v1.2.0.apk` na página de [Releases do GitHub](https://github.com/Suamberg/rotina-fitness-app/releases/tag/v1.2.0).
+2. Abra o arquivo baixado no Android e autorize a instalação a partir da fonte selecionada (navegador/arquivos). Se o Android avisar conflito de assinatura com uma versão anterior (`v1.1.0`), desinstale a anterior antes de instalar a `v1.2.0`.
 3. Conceda permissão de **Notificações** (Android 13+) e, na aba **Remédios**, ative **Alarmes Exatos** (Android 12+) e toque em **Testar Alarme (5s)** para validar com a tela bloqueada.
 4. Opcional: toque no ícone de conta na tela **Hoje** e cole a `Publishable / Anon Key` do Supabase (`https://hqysrfrzughzxrnpvfms.supabase.co`) para ativar login, sincronização em nuvem e códigos `PT-XXXX` sem precisar recompilar o APK.
+5. Todas as abas agora possuem botões de **Editar**, **Excluir** (com confirmação) e **Excluir todos / Limpar** (inclusive reset geral no menu `⋮` da tela **Hoje** e restauração dos 24 exercícios padrão no Catálogo).
 
 ## Como usar no Antigravity IDE e conectar o MCP do Supabase
 

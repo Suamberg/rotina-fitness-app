@@ -2,6 +2,7 @@ package com.rotinafitness.app.ui.screens
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,8 +17,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Medication
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.AssistChip
@@ -25,6 +30,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -34,13 +41,21 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.rotinafitness.app.domain.model.MedicationTodayItem
+import com.rotinafitness.app.domain.model.RoutineTodayItem
 import com.rotinafitness.app.ui.AppTab
 import com.rotinafitness.app.ui.MainViewModel
+import com.rotinafitness.app.ui.components.ConfirmDeleteDialog
+import com.rotinafitness.app.ui.components.MedicationFormDialog
+import com.rotinafitness.app.ui.components.RoutineFormDialog
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -53,6 +68,13 @@ fun TodayScreen(viewModel: MainViewModel) {
     val totalWaterMl by viewModel.totalWaterMl.collectAsStateWithLifecycle()
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val syncStatus by viewModel.syncStatus.collectAsStateWithLifecycle()
+
+    var showTopMenu by remember { mutableStateOf(false) }
+    var showConfirmResetAll by remember { mutableStateOf(false) }
+    var medToEdit by remember { mutableStateOf<MedicationTodayItem?>(null) }
+    var medToDelete by remember { mutableStateOf<MedicationTodayItem?>(null) }
+    var routineToEdit by remember { mutableStateOf<RoutineTodayItem?>(null) }
+    var routineToDelete by remember { mutableStateOf<RoutineTodayItem?>(null) }
 
     val dateFormatted = LocalDate.now().format(
         DateTimeFormatter.ofPattern("EEEE, d 'de' MMMM", Locale("pt", "BR"))
@@ -120,6 +142,24 @@ fun TodayScreen(viewModel: MainViewModel) {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         }
                     )
+                }
+                Box {
+                    IconButton(onClick = { showTopMenu = true }) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = "Mais opções")
+                    }
+                    DropdownMenu(
+                        expanded = showTopMenu,
+                        onDismissRequest = { showTopMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Excluir todos os dados") },
+                            leadingIcon = { Icon(Icons.Filled.DeleteSweep, contentDescription = null) },
+                            onClick = {
+                                showTopMenu = false
+                                showConfirmResetAll = true
+                            }
+                        )
+                    }
                 }
             }
             Text(
@@ -192,7 +232,7 @@ fun TodayScreen(viewModel: MainViewModel) {
                             style = MaterialTheme.typography.bodyMedium
                         )
                     } else {
-                        Text("Nenhuma ficha ativa ainda. Importe o treino do seu personal.")
+                        Text("Nenhuma ficha ativa ainda. Crie ou importe o treino do seu personal.")
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
@@ -234,13 +274,14 @@ fun TodayScreen(viewModel: MainViewModel) {
         }
 
         items(medications, key = { it.id }) { med ->
+            var menuExpanded by remember { mutableStateOf(false) }
             Card(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(12.dp),
+                        .padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(
                         imageVector = if (med.isLowStock) Icons.Filled.Warning else Icons.Filled.Medication,
@@ -267,6 +308,32 @@ fun TodayScreen(viewModel: MainViewModel) {
                             Text("Tomar")
                         }
                     }
+                    Box {
+                        IconButton(onClick = { menuExpanded = true }) {
+                            Icon(Icons.Filled.MoreVert, contentDescription = "Opções do remédio")
+                        }
+                        DropdownMenu(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Editar") },
+                                leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    medToEdit = med
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Excluir") },
+                                leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    medToDelete = med
+                                }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -288,6 +355,7 @@ fun TodayScreen(viewModel: MainViewModel) {
         }
 
         items(routines, key = { it.id }) { routine ->
+            var menuExpanded by remember { mutableStateOf(false) }
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -296,7 +364,7 @@ fun TodayScreen(viewModel: MainViewModel) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Checkbox(
@@ -327,10 +395,84 @@ fun TodayScreen(viewModel: MainViewModel) {
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
+                    Box {
+                        IconButton(onClick = { menuExpanded = true }) {
+                            Icon(Icons.Filled.MoreVert, contentDescription = "Opções do hábito")
+                        }
+                        DropdownMenu(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Editar") },
+                                leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    routineToEdit = routine
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Excluir") },
+                                leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    routineToDelete = routine
+                                }
+                            )
+                        }
+                    }
                 }
             }
         }
 
         item { Spacer(modifier = Modifier.height(16.dp)) }
+    }
+
+    medToEdit?.let { med ->
+        MedicationFormDialog(
+            existing = med,
+            onDismiss = { medToEdit = null },
+            onSave = { name, dosage, instructions, time, stock, threshold ->
+                viewModel.updateMedication(med.id, name, dosage, instructions, time, stock, threshold)
+            }
+        )
+    }
+
+    medToDelete?.let { med ->
+        ConfirmDeleteDialog(
+            title = "Excluir remédio?",
+            message = "O remédio '${med.name}', seu alarme e seu histórico de doses serão excluídos permanentemente.",
+            onDismiss = { medToDelete = null },
+            onConfirm = { viewModel.deleteMedication(med) }
+        )
+    }
+
+    routineToEdit?.let { routine ->
+        RoutineFormDialog(
+            existing = routine,
+            onDismiss = { routineToEdit = null },
+            onSave = { title, desc, days, time ->
+                viewModel.updateRoutine(routine.id, title, desc, days, time)
+            }
+        )
+    }
+
+    routineToDelete?.let { routine ->
+        ConfirmDeleteDialog(
+            title = "Excluir hábito?",
+            message = "O hábito '${routine.title}' e seu histórico de conclusão serão excluídos permanentemente.",
+            onDismiss = { routineToDelete = null },
+            onConfirm = { viewModel.deleteRoutine(routine) }
+        )
+    }
+
+    if (showConfirmResetAll) {
+        ConfirmDeleteDialog(
+            title = "Excluir todos os dados?",
+            message = "Isso apagará permanentemente todas as fichas de treino, séries, remédios, hábitos e registros de água (o catálogo de exercícios será mantido). Deseja continuar?",
+            confirmLabel = "Excluir tudo",
+            onDismiss = { showConfirmResetAll = false },
+            onConfirm = { viewModel.deleteAllAppData() }
+        )
     }
 }
